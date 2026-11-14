@@ -1,0 +1,33 @@
+{
+  "experiment_id": "exp05_runtime_xjtu_beam",
+  "description": "Method-only runtime on the 30 XJTU beam records.",
+  "thread_count": 1,
+  "warmup": true,
+  "three_dfit_analytic_gradient": true,
+  "timing_scope": "Method computation only; excludes file reading, impact detection, ROI extraction, plotting, and result serialization.",
+  "xjtu_beam": {
+    "data_root": "data/xjtu_beam",
+    "expected_records": 30,
+    "frequency_search_band_hz": [
+      1,
+      100
+    ],
+    "roi": [
+      600,
+      680,
+      20,
+      100
+    ],
+    "duration_s": 1.5,
+    "post_impact_delay_s": 0.05,
+    "window_ms": 1,
+    "event_histogram_bin_us": 10000,
+    "decay_fit_bounds_per_s": [
+      0,
+      20
+    ],
+    "max_fit_events_per_polarity": 200000,
+    "use_analytic_gradient": true
+  }
+}
+

@@ -1,0 +1,15 @@
+{
+  "experiment_id": "exp04_xjtu_beam_ldv",
+  "description": "Blind GPE, ECT, and 3DFIT validation against LDV frequency and exponential decay estimates for all 30 XJTU beam records.",
+  "data_root": "data/xjtu_beam",
+  "frequency_search_band_hz": [1.0, 100.0],
+  "spectrum_display_band_hz": [1.0, 20.0],
+  "roi": [600, 680, 20, 100],
+  "analysis_duration_s": 1.5,
+  "post_impact_delay_s": 0.05,
+  "display_dt_s": 0.001,
+  "event_histogram_bin_us": 10000,
+  "decay_fit_bounds_per_s": [0.0, 20.0],
+  "max_fit_events_per_polarity": 200000,
+  "best_sample_rule": "minimum_absolute_frequency_error_then_decay_error_then_sample_id"
+}

@@ -1,79 +1,68 @@
-# methods/ect/estimator.py
+"""Event-centroid tracking estimator used in the paper."""
 
-from methods.base import BaseEstimator
+from __future__ import annotations
 
-from .centroid import (
-    event_centroid_tracking
-)
+from typing import Any
 
-from .frequency import (
-    phase_with_fft
-)
+import numpy as np
+
+from ..common import FrozenMethodConfig, _fft_metrics, _observable_fft_band, _roi_events
 
 
-class ECT(BaseEstimator):
+class ECTEstimator:
+    """Windowed event-centroid tracking estimator."""
 
-    def __init__(
+    def __init__(self, config: FrozenMethodConfig) -> None:
+        self.config = config
+
+    def run(
         self,
-        dt=0.001,
-        min_events=30,
-        smooth_sigma=1.0
-    ):
-
-        self.dt = dt
-        self.min_events = min_events
-        self.smooth_sigma = smooth_sigma
-
-    def estimate(
-        self,
-        roi
-    ):
-
-        times, centers = (
-            event_centroid_tracking(
-                roi,
-                dt=self.dt,
-                min_events=self.min_events,
-                smooth_sigma=self.smooth_sigma
-            )
+        raw: np.ndarray,
+        reference_us: int,
+        target_hz: float,
+    ) -> dict[str, Any]:
+        config = self.config
+        events = _roi_events(raw, config, polarity=1)
+        relative_t = (events["t"].astype(np.float64) - reference_us) * 1e-6
+        if config.ect_coordinate not in {"x", "y"}:
+            raise ValueError("ect_coordinate must be 'x' or 'y'")
+        coordinate = events[config.ect_coordinate].astype(np.float64)
+        window_count = int(round(config.duration_s / config.dt_s))
+        indices = np.floor(relative_t / config.dt_s).astype(np.int64)
+        inside = (indices >= 0) & (indices < window_count)
+        counts = np.bincount(indices[inside], minlength=window_count)
+        sums = np.bincount(
+            indices[inside], weights=coordinate[inside], minlength=window_count
         )
-
-        result = phase_with_fft(
-            times,
-            centers
+        valid = np.flatnonzero(counts >= config.ect_minimum_events)
+        if len(valid) < 2:
+            raise RuntimeError("ECT has too few valid time windows")
+        centroid = np.interp(
+            np.arange(window_count, dtype=np.float64),
+            valid.astype(np.float64),
+            sums[valid] / counts[valid],
         )
-
-        amplitude = (
-            0.5 *
-            (
-                result["signal"].max()
-                -
-                result["signal"].min()
-            )
-        )
-
+        displacement = centroid - np.mean(centroid)
+        times = np.arange(window_count, dtype=np.float64) * config.dt_s
+        fft_band, aliased = _observable_fft_band(target_hz, config)
+        fft = _fft_metrics(times, displacement, fft_band)
+        frequency = float(fft["reported_frequency_hz"])
         return {
-            "frequency":
-                result["fft_frequency"],
-
-            "phase_frequency":
-                result["phase_frequency"],
-
-            "amplitude":
-                amplitude,
-
-            "signal":
-                result["signal"],
-
-            "times":
-                times,
-
-            "freqs":
-                result["freqs"],
-
-            "spectrum":
-                result["spectrum"],
-
-            "success":
-                True
+            "method": "ECT",
+            "times": times,
+            "displacement": displacement,
+            "fft": fft,
+            "reported_frequency_hz": frequency,
+            "display_frequency_hz": frequency,
+            "spectrum_peak_frequency_hz": frequency,
+            "amplitude_fft_px": fft["amplitude_px"],
+            "event_count": int(len(events)),
+            "valid_window_ratio": float(len(valid) / window_count),
+            "frequency_is_aliased": aliased,
+            "parameters": {
+                "window_dt_s": config.dt_s,
+                "minimum_events": config.ect_minimum_events,
+                "sigma": config.ect_sigma_bins,
+                "coordinate": config.ect_coordinate,
+            },
         }

@@ -1,3 +1,6 @@
-# methods/ect/__init__.py
+"""ECT implementation."""
 
-from .estimator import ECT
+from .estimator import ECTEstimator
+from .xjtu import run_ect as run_xjtu_ect
+
+__all__ = ["ECTEstimator", "run_xjtu_ect"]

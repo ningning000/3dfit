@@ -1,3 +1,6 @@
-# methods/three_dfit/__init__.py
+"""3DFIT implementation."""
 
-from .estimator import ThreeDFIT
+from .estimator import ThreeDFITEstimator
+from .xjtu import run_3dfit as run_xjtu_3dfit
+
+__all__ = ["ThreeDFITEstimator", "run_xjtu_3dfit"]

@@ -1,0 +1,25 @@
+# Python caches and environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local datasets are intentionally excluded from the public repository
+data/*
+!data/.gitkeep
+!data/README.md
+*.hdf5
+*.h5
+*.dat
+
+# Generated experiment outputs are intentionally excluded
+results/*
+!results/.gitkeep
+!results/README.md
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+
