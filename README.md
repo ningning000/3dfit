@@ -55,6 +55,22 @@ slower.
 See [data/README.md](data/README.md).  The configuration files contain only
 repository-relative paths.  No raw data are committed.
 
+### Data access
+
+The beam validation uses **XJTU-DV: Open-source Dynamic Vision Dataset for
+Non-contact Vibration Measurement and Fault Diagnosis of Mechanical Systems**.
+The XJTU event-camera/LDV data can be requested or accessed by following the
+dataset information associated with:
+
+Xiang Li, Shupeng Yu, Yaguo Lei, Naipeng Li, and Bin Yang, “Dynamic
+Vision-Based Machinery Fault Diagnosis With Cross-Modality Feature
+Alignment,” *IEEE/CAA Journal of Automatica Sinica*, vol. 11, no. 10,
+pp. 2068–2081, 2024. [Paper and dataset information](https://www.ieee-jas.net/en/article/id/9f2a228e-0131-4345-b542-c9ea35dadf64).
+
+The real loudspeaker event recordings used in the 20–1000 Hz experiments are
+not hosted in this repository.  To request access for academic reproduction,
+please contact the repository owner through GitHub.
+
 ## Running an experiment
 
 List the available experiments:
