@@ -1,46 +1,62 @@
-"""Convenience launcher for the five revised-paper experiments."""
-
-from __future__ import annotations
-
+"""Run current paper experiments from a standalone checkout."""
 import argparse
-import subprocess
-import sys
+import os
 from pathlib import Path
+import sys
 
-
-REPO_ROOT = Path(__file__).resolve().parent
-EXPERIMENTS = {
-    "experimental-design": REPO_ROOT / "experiments/00_experimental_design/plot_xjtu_roi.py",
-    "temporal-window": REPO_ROOT / "experiments/01_temporal_window/run_experiment.py",
-    "event-sparsity": REPO_ROOT / "experiments/02_event_sparsity/run_experiment.py",
-    "frequency-initialization": REPO_ROOT / "experiments/03_frequency_initialization/run_profile_multistart_capture_range.py",
-    "xjtu-beam": REPO_ROOT / "experiments/04_xjtu_beam_ldv/run_experiment.py",
-    "runtime": REPO_ROOT / "experiments/05_runtime/run_experiment.py",
+ROOT = Path(__file__).resolve().parent
+TASKS = {
+    'design': 'Fig. 2 | rod preview and optional real event views',
+    'accuracy': 'Fig. 3 | rod frequency and amplitude sweeps',
+    'density': 'Fig. 4 | nested signal thinning',
+    'noise': 'Fig. 5 | effective background noise',
+    'duration': 'Figs. 6 and 7 | 200 Hz duration and displacement',
+    'wideband': 'Table 1 | 16 loudspeaker records',
+    'fig8': 'Fig. 8 | Off_set1_trail3 only',
+    'beam': 'Fig. 8 and Table 2 | 30 beam records',
 }
 
-
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Run one reproducible 3DFIT paper experiment."
-    )
-    parser.add_argument("experiment", nargs="?", choices=sorted(EXPERIMENTS))
-    parser.add_argument("--list", action="store_true", help="list experiment names")
-    parser.add_argument(
-        "arguments", nargs=argparse.REMAINDER,
-        help="additional arguments forwarded to the selected experiment",
-    )
-    args = parser.parse_args()
-
-    if args.list:
-        for name in EXPERIMENTS:
-            print(name)
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('experiment', nargs='?', choices=TASKS)
+    p.add_argument('--list', action='store_true')
+    p.add_argument('--data', type=Path, help='Raw data root (default data/). For design, pass this to add real views.')
+    p.add_argument('--out', type=Path, help='Output directory for this experiment')
+    p.add_argument('--workers', type=int, default=2)
+    p.add_argument('--haste-dir', type=Path, default=os.getenv('HASTE_DIR', ROOT/'external/haste'))
+    args = p.parse_args()
+    if args.list or not args.experiment:
+        for key, value in TASKS.items():
+            print(f'{key:12} {value}')
         return
-    if args.experiment is None:
-        parser.error("choose an experiment or use --list")
+    if args.workers < 1:
+        p.error('Use at least one worker')
+    task = args.experiment
+    out = (args.out or ROOT/'results'/task).expanduser().resolve()
+    data = (args.data or ROOT/'data').expanduser().resolve()
+    haste = args.haste_dir.expanduser().resolve()
+    if task not in ('design','density','noise') and not (haste/'include/haste').is_dir():
+        p.error('HASTE checkout missing. Set --haste-dir or HASTE_DIR as described in README.md.')
+    out.mkdir(parents=True,exist_ok=True)
+    os.environ['TIMC_HASTE_DIR'] = str(haste)
+    os.environ.setdefault('HDF5_PLUGIN_PATH', '/usr/local/lib/hdf5/plugin')
+    os.environ['MPLBACKEND'] = 'Agg'
+    for variable in ('OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS','NUMEXPR_NUM_THREADS'):
+        os.environ[variable] = '1'
+    sys.path[:0] = [str(ROOT/'experiments'),str(ROOT/'methods')]
+    if task == 'design':
+        import design
+        design.run(out, data if args.data else None)
+    elif task in ('beam','fig8'):
+        import beam_experiment as beam
+        beam.run(data,out,haste,args.workers,task=='fig8')
+    elif task in ('duration','wideband'):
+        import loudspeaker
+        loudspeaker.run(data,out,haste,args.workers,task)
+    else:
+        import rod
+        rod.run(task,out,args.workers)
+    print('Saved to',out)
 
-    command = [sys.executable, str(EXPERIMENTS[args.experiment]), *args.arguments]
-    subprocess.run(command, cwd=REPO_ROOT, check=True)
-
-
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

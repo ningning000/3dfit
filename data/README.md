@@ -1,7 +1,6 @@
 # Local data layout
 
-Raw data are not distributed in this repository.  Place them locally using the
-following structure; every path is ignored by Git except this README.
+Raw data are not distributed in this repository.  The default data directory is ignored by Git apart from its documentation and placeholder.
 
 ## Data access
 
@@ -29,24 +28,25 @@ not committed to the public code repository because of their size.
 
 ## Expected local layout
 
+Pass the parent of the recording directories to `--data`. The default is the repository's `data/` directory.
+
 ```text
 data/
-  loudspeaker/
-    11-2/
-      11-2-20hz-2.hdf5
-      11-2-30hz-2.hdf5
-      ...
-    11-7/
-      11-7-100hz.hdf5
-      ...
-      11-7-1000hz.hdf5
-  xjtu_beam/
-    DV/                  30 event-camera .dat records
-    LDV/                 30 paired LDV .txt records
-    Code/                XJTU dataset DAT reader (utils/io)
+  11-2/
+    11-2-20hz-2.hdf5
+    11-2-30hz-2.hdf5
+    ...
+  11-7/
+    11-7-200hz.hdf5
+    11-7-300hz.hdf5
+    ...
+  XJTU-DV-Beam/
+    DV/Off_set1_trail3.dat
+    LDV/Off_set1_trail3.txt
+    Code/utils/io/psee_loader.py
+    ...
 ```
 
-The loudspeaker experiments use 16 records covering 20--1000 Hz.  The XJTU
-experiment expects exactly 30 DV/LDV pairs.  The XJTU dataset's supplied
-`Code/utils/io` reader must remain beside the data because the public scripts
-use it to decode the DAT event format.
+See [loudspeaker.json](../configs/loudspeaker.json) for all 16 relative file names, reference amplitudes and ROIs. Each HDF5 file must contain `CD/events` with x, y, polarity p and timestamp t in microseconds. The ECF filter must be installed and discoverable before h5py opens the recordings.
+
+Keep the full XJTU reader and its supporting modules under `Code/`. The beam task requires 30 paired records. The runner normalizes the dataset's `_trai4` spelling to `_trail4` when matching names. The standalone Fig. 8 task uses `Off_set1_trail3`.

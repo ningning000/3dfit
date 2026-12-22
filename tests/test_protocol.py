@@ -1,0 +1,64 @@
+"""Fast checks with synthetic inputs. No recordings or HASTE checkout required."""
+import json
+from pathlib import Path
+import sys
+import unittest
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT/'methods'), str(ROOT/'methods/beam'), str(ROOT/'experiments/simulation')]
+from rod_generator import RodSimulationConfig, generate_rod_events
+from refined_negative_3dfit import loss_and_gradient
+from run_loudspeaker import add_errors, overall_metrics
+from run_accuracy import frame_dt_s
+
+
+class ProtocolTest(unittest.TestCase):
+    def test_events_are_ordered_and_reproducible(self):
+        cfg = RodSimulationConfig(duration_s=.01, rod_thickness_px=48, maximum_step_s=50e-6)
+        trial = generate_rod_events(cfg, batch_steps=41)
+        e = trial['events']
+        self.assertEqual(set(e['p']), {-1, 1})
+        self.assertTrue(np.all(np.diff(e['t'].astype(float)) >= 0))
+        self.assertTrue(e['t'][0] >= 0 and e['t'][-1] < 10000)
+        np.testing.assert_array_equal(e, generate_rod_events(cfg, batch_steps=87)['events'])
+
+    def test_gpe_ect_windows(self):
+        cfg = json.loads((ROOT/'configs/loudspeaker.json').read_text())
+        self.assertEqual(len(cfg['recordings']), 16)
+        for f, spec in cfg['recordings'].items():
+            expected = 1 if int(f)<100 else .25 if int(f)<600 else .125 if int(f)<1000 else .10
+            self.assertEqual(spec['frame_ms'], expected)
+            self.assertAlmostEqual(frame_dt_s('frequency', int(f)), expected * .001)
+            self.assertLess(int(f)*expected, 500)
+        self.assertEqual(frame_dt_s('amplitude',100), .001)
+
+    def test_weighted_surface_gradient(self):
+        rng = np.random.default_rng(17)
+        t = np.linspace(0, 1.5, 200)
+        x, y = rng.normal(size=(2,len(t)))
+        args = (x,y,t,2*np.pi*t,rng.uniform(.5,1.5,len(t)))
+        theta = np.array([.6,.8,3.,7.,.5,.4,-.1])
+        _, grad = loss_and_gradient(theta,*args)
+        delta = 1e-6
+        numeric = [(loss_and_gradient(theta+h,*args)[0]-loss_and_gradient(theta-h,*args)[0])/(2*delta)
+                   for h in np.eye(len(theta))*delta]
+        np.testing.assert_allclose(grad,numeric,atol=1e-6,rtol=1e-6)
+
+    def test_metrics_and_missing_values(self):
+        data = pd.DataFrame(dict(method=['3DFIT']*3, reference_frequency_hz=[100]*3,
+                                 reference_amplitude_px=[5.]*3, frequency_hz=[97,104,np.nan],
+                                 amplitude_px=[5.,4.,6.]))
+        row = overall_metrics(add_errors(data)).loc['3DFIT']
+        self.assertEqual(row.valid_frequency, 2)
+        self.assertEqual(row.valid_amplitude, 3)
+        self.assertAlmostEqual(row.frequency_mae_hz, 3.5)
+        self.assertAlmostEqual(row.frequency_rmse_hz, np.sqrt(12.5))
+        self.assertAlmostEqual(row.amplitude_mae_px, 2/3)
+        self.assertAlmostEqual(row.amplitude_rmse_px, np.sqrt(2/3))
+
+
+if __name__ == '__main__':
+    unittest.main()

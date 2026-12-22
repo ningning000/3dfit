@@ -23,3 +23,6 @@ results/*
 .idea/
 .DS_Store
 
+# External tracker sources and notebook checkpoints
+/external/
+.ipynb_checkpoints/
