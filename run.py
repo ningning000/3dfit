@@ -35,14 +35,21 @@ def main():
     out = (args.out or ROOT/'results'/task).expanduser().resolve()
     data = (args.data or ROOT/'data').expanduser().resolve()
     haste = args.haste_dir.expanduser().resolve()
-    if task not in ('design','density','noise') and not (haste/'include/haste').is_dir():
+    if task != 'design' and not (haste/'include/haste').is_dir():
         p.error('HASTE checkout missing. Set --haste-dir or HASTE_DIR as described in README.md.')
     out.mkdir(parents=True,exist_ok=True)
     os.environ['TIMC_HASTE_DIR'] = str(haste)
-    os.environ.setdefault('HDF5_PLUGIN_PATH', '/usr/local/lib/hdf5/plugin')
+    plugins = os.environ.get('HDF5_PLUGIN_PATH', '').split(os.pathsep)
+    default_plugin = '/usr/local/lib/hdf5/plugin'
+    if default_plugin not in plugins and Path(default_plugin).is_dir():
+        os.environ['HDF5_PLUGIN_PATH'] = os.pathsep.join(filter(None, [*plugins, default_plugin]))
     os.environ['MPLBACKEND'] = 'Agg'
     for variable in ('OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS','NUMEXPR_NUM_THREADS'):
         os.environ[variable] = '1'
+    import matplotlib as mpl
+    from matplotlib.font_manager import get_font_names
+    if 'WenQuanYi Zen Hei' in get_font_names():
+        mpl.rcParams['font.family'] = 'WenQuanYi Zen Hei'
     sys.path[:0] = [str(ROOT/'experiments'),str(ROOT/'methods')]
     if task == 'design':
         import design

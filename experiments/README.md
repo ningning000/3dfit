@@ -8,23 +8,30 @@ Use [run.py](../run.py) from the repository root. The runner selects the paper s
 |---|---|---|
 | GPE | [shared kernels](../methods/methods_snapshot.py), [loudspeaker adapter](../methods/audio.py) | Gabor phase relative to the first usable frame |
 | ECT | [shared kernels](../methods/methods_snapshot.py) | Event centroids over successive windows |
-| ETVM | [topological reconstruction](../methods/etvm.py), [beam adapter](../methods/beam/fast_etvm.py) | Motion from event cluster centers |
+| ETVM | [topological reconstruction](../methods/etvm.py) | Motion from event cluster centers |
 | VibES | [motion estimator](../methods/vibes_loudspeaker.py), [track selection](../methods/rerun_vibes.py), [tracker](../methods/track_haste.cpp) | Local motion estimation followed by nonuniform spectral analysis and a sinusoidal fit |
 | EC-Line-SHM | [edge measurements](../methods/run_test.py) | Edge line tracking on time surfaces and matrix pencil estimation |
 | 3DFIT | [joint fit](../methods/methods_snapshot.py), [loudspeaker refinement](../methods/weighted_surface.py), [beam refinement](../methods/beam/refined_negative_3dfit.py) | Joint fit of local edge geometry and vibration parameters using event positions and timestamps |
 
-The comparison methods are study implementations. VibES refers to the motion estimator only. The tracker uses an adapted HASTE search for edge motion. The simulation-specific interfaces are in [rod_measurements.py](simulation/rod_measurements.py). The beam worker uses its own [measurement adapters](../methods/beam/single_trial_cell_snapshot.py) and [topology code](../methods/beam/topology_snapshot.py).
+The comparison methods are study implementations. VibES refers to the motion estimator only. The tracker uses an adapted HASTE search for edge motion. The simulation-specific interfaces are in [rod_measurements.py](simulation/rod_measurements.py). [Loudspeaker measurements](../methods/measure_audio.py) and [beam measurements](beam_experiment.py) use the same GPE, ECT and ETVM trajectory kernels. Beam motion is horizontal, so the trajectory estimators exchange the two image axes. The surface fit uses the original axes.
+
+### Readouts used in the MST figures
+
+- GPE uses reflected spatial boundaries and the first valid frame as the phase reference. In every experiment, GPE uses a rectangular window without zero padding and parabolic interpolation of the log magnitude at the FFT peak. ECT uses window centroids and continuous peak refinement with a rectangular window throughout.
+- ETVM augments the cluster centers with events outside their time range and interpolates the combined nodes at 16 kHz. The minimum cluster sizes are 10 for Fig. 3, 2 for Figs. 4–7 and Table 1, and 5 for the beam. All ETVM frequency estimates use a rectangular window without zero padding and log-parabolic FFT peak interpolation. Steady-state amplitudes use the rectangular FFT peak.
+- VibES applies the same local tracking, edge consistency and [profile recovery](../methods/vibes_profile_recovery.py) tests. EC-Line-SHM uses a matrix pencil for frequency and harmonic fitting for steady amplitude.
+- 3DFIT estimates the edge normal by PCA, computes a nonuniform spectrum of projected positions and refines candidate solutions. The rod and loudspeaker include a coarse search and a period consistency check for competing harmonics. The beam tries several initial decay rates at each spectral peak. Both real experiments use time weights in the final fit. The simulations use equal weights.
 
 ## Simulated rod
 
-[design.py](design.py) draws the Fig. 2(a) illustration using a Gaussian-blurred edge and also writes a preview from the quantitative generator. The schematic and its coordinate origin are independent of the measurements. With real data, [real_event_views.py](real_event_views.py) also plots the 300 Hz loudspeaker and beam traces and a separate 200 Hz example.
+[design.py](design.py) uses the 100 Hz, 5 px, 0.10 s trial from Fig. 3(b) with a rod center at 48 px. Fig. 2(a) shows both polarities along the upper edge at x = 64 px during the first 30 ms, with the equilibrium edge at y = 24 px. With real data, [real_event_views.py](real_event_views.py) also plots the 300 Hz loudspeaker and beam traces and a separate 200 Hz example.
 
 [rod_generator.py](simulation/rod_generator.py) renders grayscale frames of a vertically vibrating rod and interpolates threshold crossings of log brightness. In Figs. 3–5 the rod is 48 px thick. The region x = [16, 112), y = [0, 48) isolates its upper edge. Both polarities are retained. Each trial uses the same selected events for all six estimators. The Fig. 3 brightness step fraction is 0.25. Figs. 4 and 5 use 0.15.
 
 ### Fig. 3. Frequency and amplitude accuracy
 
-- [Frequency sweep](simulation/sweep.py) uses 20, 30, 40, 50, 70, 100, 150 Hz and 200 through 1000 Hz in 100 Hz steps. Each 0.20 s record has a peak amplitude of 5 px. Eight start phases are evaluated per frequency. GPE, ECT and ETVM use continuous spectral peak refinement. The horizontal axis is logarithmic.
-- [Amplitude sweep](simulation/run_accuracy.py) uses 100 Hz over 0.10 s and eight starting positions per amplitude. Fig. 3(b) displays 2–20 px. The raw sweep also retains the 1 px diagnostic. GPE and ECT use 1 ms windows. GPE uses reflected boundaries and [eight phase offsets](simulation/run_gpe_phase_repeats.py) per position. For trajectory-based FFT amplitude readout the evaluation interval is 0.01–0.09 s.
+- [Frequency sweep](simulation/sweep.py) uses 20, 30, 40, 50, 70, 100, 150 Hz and 200 through 1000 Hz in 100 Hz steps. Each 0.20 s record has a peak amplitude of 5 px. Eight start phases are evaluated per frequency. GPE and ETVM use log-parabolic interpolation at the FFT peak. ECT uses continuous spectral peak refinement. The horizontal axis is logarithmic.
+- [Amplitude sweep](simulation/run_accuracy.py) uses 100 Hz over 0.10 s and eight starting positions per amplitude. Fig. 3(b) covers 2–20 px in 1 px steps. All six methods use a fixed phase and the same eight initial positions. GPE and ECT use 1 ms windows. For trajectory-based FFT amplitude readout the evaluation interval is 0.01–0.09 s.
 - GPE and ECT use frequency-dependent windows for the frequency sweep and for Table 1. The cutoffs are based on the prescribed frequency.
 
 | Frequency (Hz) | Window (ms) |
@@ -36,11 +43,12 @@ The comparison methods are study implementations. VibES refers to the motion est
 
 ### Figs. 4 and 5. Density and background noise
 
-The motion is 100 Hz and 5 px over 0.10 s. Both experiments use 0.5 ms windows with a minimum of three events for GPE and ECT. The VibES variant uses a fixed 71 px event profile with 0.5 ms packets to obtain the trajectory.
+The motion is 100 Hz and 5 px over 0.10 s. Both experiments use 0.5 ms windows with a minimum of three events for GPE and ECT. Each level uses 600 trials for both metrics, with four starting positions and 150 draws per position (seeds 200–349). All six estimators receive the same filtered events for each trial.
 
-- [Density](simulation/run_rod_density.py) uses nested subsets with 2,400 events at 100%. Levels are 20, 25, 30, 40, 50, 60, 70, 80, 90 and 100%. Four initial positions and 40 random draws per position give 160 trials per level. ETVM uses a harmonic fit for amplitude.
-- [Noise generation](simulation/run_rod_noise.py) starts from 9,600 signal events. Independent background events are uniform in time and over the edge strip. An event needs at least one other event within 2 px horizontally, 1 px vertically and 50 microseconds. [Noise calibration](simulation/effective_noise.py) adjusts the injection count to target the **retained** background count divided by the retained signal count, from 0% to 25% in 2.5 percentage point steps. The plots use measured ratios. ECT uses a Hann window for its frequency readout. ETVM uses the FFT amplitude readout.
-- Fig. 5(a) uses 600 trials per level (four positions and seeds 200–349). Fig. 5(b) uses 40 trials per level (the same four positions and seeds 200–209). Use `summary.csv` for Fig. 5(a) and `amplitude_summary.csv` for Fig. 5(b). Density and noise therefore have distinct clean baselines.
+- [Density](simulation/effective_noise.py) uses nested subsets of 9,600 signal events at 30, 35, 40, 45, 50, 60, 80 and 100%. The horizontal axis gives the fraction selected before filtering.
+- [Noise](simulation/run_rod_noise.py) starts with 9,600 signal events and adds independent background events at random positions and times. [Calibration](simulation/effective_noise.py) targets the ratio of retained noise to retained signal from 0% to 25% in steps of 2.5 percentage points. The plot uses the mean measured ratio at each level. All six methods returned both estimates in all 600 trials at each noise level.
+- The common filter requires another event within 2 px horizontally, 1 px vertically and 50 microseconds. The 100% density and zero-noise inputs are identical for each position and seed.
+- Both plots use per-method means over valid estimates in `summary.csv`. See `failures.csv` for missing results and `paired_summary.csv` for the subset with all six methods valid. In Fig. 4 VibES returned valid estimates for 8, 174 and 552 of 600 trials at 30%, 35% and 40% density, respectively.
 
 ## Loudspeaker
 
@@ -52,11 +60,13 @@ The motion is 100 Hz and 5 px over 0.10 s. Both experiments use 0.5 ms windows w
 
 ## XJTU-DV-Beam
 
-[beam_experiment.py](beam_experiment.py) runs the same six estimators for Fig. 8 and Table 2. The representative trial is `Off_set1_trail3`. All 30 paired DV/LDV recordings enter Table 2. Impact detection is performed separately on the two signals. The analysis starts 0.05 s after impact and spans 1.5 s. The ROI is x = [600, 680), y = [20, 100).
+[beam_experiment.py](beam_experiment.py) runs the same six estimators for Fig. 8 and Table 2. The representative trial is `Off_set1_trail3`. All 30 paired DV/LDV recordings enter Table 2. Impact detection is performed separately on the two signals. The analysis starts 0.20 s after impact and spans 1.00 s. The ROI is x = [600, 680), y = [20, 100). The longer Fig. 2(c) visualization is independent of this evaluation.
 
-The five comparison methods use positive events. GPE and ECT use 0.5 ms windows. ETVM uses the [fixed beam parameters](../configs/beam.json). The beam 3DFIT pipeline uses negative events, multiple starting values and a final fit with temporal weights. It reports the fitted frequency, initial amplitude and decay coefficient. The calibrated LDV displacement provides the reference. Initial amplitude is the envelope at the start of the analysis interval.
+All six methods use every negative event in the selected interval, with no subsampling. [Beam settings](../configs/beam.json) include the ROI and LDV calibration. GPE and ECT use 0.5 ms windows. The LDV velocity is baseline corrected and integrated. A [damped sinusoid with a linear baseline](../methods/beam/xjtu_methods.py) gives the reference frequency, initial amplitude and decay coefficient.
 
-The final estimates are in `cases/<trial>/relative_to_ldv.csv`. Each `curves.npz` contains the final six curves and the LDV trace. Missing trajectory endpoints remain missing when the track ends before the LDV grid. The `_intermediate/` folder contains preprocessing output and the preliminary fit used for the direction convention. Use only the final CSV files for evaluation.
+The five comparison methods report their native frequency. A separate damped fit to each displacement trace estimates the initial amplitude and decay. This fit can refine frequency internally. Its frequency is recorded separately in `envelope_frequency_hz`. The LDV, GPE, ECT and ETVM fits use five additional frequency seeds, while VibES and EC-Line-SHM use seven. 3DFIT reports all three parameters from the time-weighted surface. Initial amplitude refers to the envelope at the common interval origin.
+
+Each `cases/<trial>/` directory contains `relative_to_ldv.csv`, `curves.npz`, `surface.json` and `fit_diagnostics.json`. The beam task also writes `all_trials_method_metrics.csv` and `Table2.csv`.
 
 ## Metrics
 

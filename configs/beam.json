@@ -1,15 +1,14 @@
 {
-  "parameters": {
-    "cover_width_px": 3.0,
-    "overlap_fraction": 0.5,
-    "time_scale_px_per_s": 40000.0,
-    "min_cluster_size": 5,
-    "min_samples": 3
-  },
-  "fingerprint": "6f8043c1c95406943ff643432f3f29311aa1350b2acb5fa18779cd6ef94a942d",
-  "calibration_cases": [
-    "Off_set1_trail1",
-    "Off_set2_trail1",
-    "Off_set3_trail1"
-  ]
+  "example": "Off_set1_trail3",
+  "roi": [600, 680, 20, 100],
+  "delay_s": 0.20,
+  "duration_s": 1.00,
+  "pixel_per_mm": 0.5069626858438401,
+  "frequency_band_hz": [5.0, 1500.0],
+  "decay_bounds": [0.0, 20.0],
+  "etvm": {
+    "etvm_cover_width_px": 3.0,
+    "etvm_min_cluster_size": 5,
+    "etvm_min_samples": 3
+  }
 }

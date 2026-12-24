@@ -5,14 +5,12 @@ import hashlib
 import json
 import os
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
-from contextlib import ExitStack
 from dataclasses import replace
 from functools import lru_cache, partial
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 for variable in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
     os.environ[variable] = '1'
@@ -38,7 +36,7 @@ from vibes_loudspeaker import PATCH_SIZES_PX
 
 ROI = (16, 112, 0, 48)
 FREQUENCIES = (20,30,40,50,70,100,150,*range(200,1001,100))
-AMPLITUDES = tuple(range(1, 21))
+AMPLITUDES = tuple(range(2, 21))
 CENTERS = tuple(48 + index / 8 for index in range(8))
 FRAME_BANDS = ((20, 1.0), (100, 0.25), (600, 0.125), (1000, 0.10))
 EXPECTED_ERRORS = (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError,
@@ -75,7 +73,9 @@ def case_identifier(case):
 
 
 def load_case_events(case, folder, polarity, *, threshold_fraction=None):
-    path = folder / f'{polarity}_events.npz'
+    if polarity != 'both':
+        raise ValueError('Both event polarities are required for the rod')
+    path = folder / 'both_events.npz'
     if path.is_file():
         with np.load(path, allow_pickle=False) as saved:
             return saved['events'], int(saved['full_event_count'])
@@ -93,8 +93,6 @@ def load_case_events(case, folder, polarity, *, threshold_fraction=None):
     assert center + amplitude - half_thickness + clearance < ymax
     assert center - amplitude + half_thickness - clearance >= ymax
     inside = ((ev['x'] >= xmin) & (ev['x'] < xmax) & (ev['y'] >= ymin) & (ev['y'] < ymax))
-    if polarity == 'positive':
-        inside &= ev['p'] == 1
     events = ev[inside]
     temporary = path.with_suffix('.tmp.npz')
     np.savez_compressed(temporary, events=events, full_event_count=len(ev))
@@ -108,21 +106,9 @@ def measure(method, events, record, trackers):
 
 
 def measure_with_protocol(method, events, record, trackers, polarity, gpe_border):
-    model = frozen.F
-    prepare_events = model.prepare_events
-
-    def select_both(event_array, duration_s, roi, reference_us=0, polarity=1):
-        # Keep the archived spatial and temporal selection, with the polarity gate open.
-        return prepare_events(event_array, duration_s, roi, reference_us, polarity=None)
-
-    with ExitStack() as stack:
-        if polarity == 'both':
-            stack.enter_context(patch.object(model, 'prepare_events', select_both))
-        if method == 'GPE' and gpe_border == 'zero':
-            cv = model.cv2
-            for name in ('GaussianBlur', 'filter2D'):
-                stack.enter_context(patch.object(cv, name, partial(getattr(cv, name), borderType=cv.BORDER_CONSTANT)))
-        return measure(method, events, record, trackers)
+    if gpe_border != 'reflect' or polarity != 'both':
+        raise ValueError('The MST rod experiments use both polarities and reflected boundaries')
+    return measure(method, events, record, trackers)
 
 
 def calculate(case, methods, trackers, cache, polarity, gpe_border):
@@ -218,9 +204,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--methods', nargs='+', choices=METHODS, default=METHODS)
-    ap.add_argument('--polarity', choices=('positive', 'both'), default='positive')
+    ap.add_argument('--polarity', choices=('both',), default='both')
     ap.add_argument('--scan', choices=('frequency', 'amplitude', 'all'), default='all')
-    ap.add_argument('--gpe-border', choices=('reflect', 'zero'), default='reflect')
+    ap.add_argument('--gpe-border', choices=('reflect',), default='reflect')
     ap.add_argument('--output', type=Path)
     ap.add_argument('--no-plots', action='store_true')
     ap.add_argument('--haste-dir', type=Path, default=Path(os.environ.get(
@@ -230,18 +216,16 @@ def main():
         ap.error('--workers must be positive')
     if args.output is not None:
         output = args.output.resolve()
-    elif args.polarity == 'positive' and args.scan == 'all' and args.gpe_border == 'reflect':
-        output = OUTPUT
     else:
-        suffix = '_zero_border' if args.gpe_border == 'zero' else ''
-        output = OUTPUT / f'{args.polarity}_{args.scan}{suffix}'
+        output = OUTPUT / f'both_{args.scan}'
     cases = [case for case in make_cases() if args.scan in ('all', case[0])]
     protocol = dict(rod_thickness_px=48, roi=ROI, frequencies=FREQUENCIES, amplitudes=AMPLITUDES,
                     centers_px=CENTERS, polarity=args.polarity, scan=args.scan, frequency_sweep_s=.20,
                     gpe_boundary=args.gpe_border,
                     amplitude_sweep_s=.10, phase_rad=0., frame_bands_ms=FRAME_BANDS,
                     amplitude_sweep_frame_ms=1., amplitude_fft_interval_s=(.01, .09),
-                    amplitude_fft_rate_hz=5000, estimator_version='archived simulation core and readouts',
+                    amplitude_fft_rate_hz=5000, estimator_version='MST',
+                    dependencies={p.name: frozen.digest(p) for p in sorted(SIM_ARCHIVE.glob('*.py'))},
                     haste_revision=HASTE_REVISION, generator_sha256=GENERATOR_HASH,
                     rod_methods_sha256=rod_methods()[1],
                     runner_sha256=frozen.digest(__file__),

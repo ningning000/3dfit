@@ -59,33 +59,35 @@ The experiments compare **3DFIT** with **GPE**, **ECT**, **ETVM**, the **VibES**
 | Fig. 2(a) | Simulated rod and event generation | `python run.py design` | None |
 | Fig. 2(c) | Loudspeaker and beam event traces | `python run.py design --data data` | Both datasets |
 | Fig. 3 | Frequency sweep from 20 to 1000 Hz and amplitude sweep from 2 to 20 px | `python run.py accuracy` | HASTE |
-| Fig. 4 | Ten event densities from 20% to 100% | `python run.py density` | None |
-| Fig. 5 | Eleven post-filter noise ratios from 0% to 25% | `python run.py noise` | None |
+| Fig. 4 | Eight pre-filter densities from 30% to 100% | `python run.py density` | HASTE |
+| Fig. 5 | Eleven post-filter noise ratios from 0% to 25% | `python run.py noise` | HASTE |
 | Figs. 6–7 | Observation duration and displacement at 200 Hz | `python run.py duration` | Loudspeaker data and HASTE |
 | Table 1 | First 50 ms of 16 recordings from 20 to 1000 Hz | `python run.py wideband` | Loudspeaker data and HASTE |
 | Fig. 8 | Beam displacement after impact in `Off_set1_trail3` | `python run.py fig8` | Beam data and HASTE |
 | Fig. 8 and Table 2 | All 30 beam trials against a laser Doppler vibrometer (LDV) | `python run.py beam` | Beam data and HASTE |
 
+The design task generates the data views for Fig. 2. The workflow drawing, apparatus photograph and composite page layout are separate manuscript assets.
+
 Each command writes to `results/<task>/`. Use `--data PATH` to point to recordings outside `data/`, `--out PATH` to select an output directory and `--workers N` to control parallelism. The density and noise experiments cache completed trials. Repeating the same command resumes an interrupted run when the code and settings are unchanged.
 
 ### HASTE tracker
 
-The VibES implementation uses [HASTE](https://github.com/ialzugaray/haste) for feature tracking in the accuracy, loudspeaker and beam experiments. On Ubuntu or Debian, install the build dependencies and check out the revision used in the paper.
+The VibES implementation uses [HASTE](https://github.com/ialzugaray/haste) for feature tracking in all six-method experiments. On Ubuntu or Debian, install the build dependencies and check out the revision used in the paper.
 
 ```bash
-sudo apt install git g++ pkg-config libeigen3-dev libopencv-dev libgoogle-glog-dev
+sudo apt install git g++ pkg-config libeigen3-dev libopencv-dev libgoogle-glog-dev fonts-wqy-zenhei
 git clone https://github.com/ialzugaray/haste.git external/haste
 git -C external/haste checkout 06b2768c51f5e4f50d9f740f18b27849b0cb2df0
 ```
 
-The runner compiles the [C++ tracker adapter](methods/track_haste.cpp) in a temporary directory. To use an existing checkout, set `HASTE_DIR` or pass `--haste-dir PATH`. The density and noise experiments use a fixed event profile for VibES and need no tracker build.
+The runner compiles the [C++ tracker adapter](methods/track_haste.cpp) in a temporary directory. To use an existing checkout, set `HASTE_DIR` or pass `--haste-dir PATH`. VibES first attempts local tracking and applies the same profile recovery rule across datasets.
 
 ### Real recordings
 
-Raw recordings are distributed separately. See [data access and directory layout](data/README.md) for file names and access instructions.
+Raw recordings are distributed separately. For a checkout next to the dataset directory, append `--data ../data` to each real-data command. See [data access and directory layout](data/README.md) for file names and access instructions.
 
 - **Loudspeaker** — The HDF5 recordings require the Metavision ECF filter. If needed, set `HDF5_PLUGIN_PATH` to the directory containing `libH5Zecf.so`. The [recording configuration](configs/loudspeaker.json) specifies each region of interest, reference amplitude and temporal window.
-- **XJTU-DV-Beam** — Keep the paired `DV/` and `LDV/` files and the supplied `Code/` reader together. The single-trial and batch commands use the [same six-method pipeline](experiments/beam_experiment.py) over 1.5 s starting 50 ms after impact.
+- **XJTU-DV-Beam** — Keep the paired `DV/` and `LDV/` files and the supplied `Code/` reader together. The single-trial and batch commands use the [same six-method pipeline](experiments/beam_experiment.py) using all negative events in the ROI over 1.00 s starting 0.20 s after impact. The LDV reference comes from a damped sinusoid fitted to integrated velocity.
 
 ## Reference results
 
@@ -95,17 +97,17 @@ On the 200 Hz loudspeaker recording, 3DFIT measures two cycles in 10 ms. Across 
 |---|---|---:|---:|
 | Loudspeaker · 16 recordings | Frequency (Hz) | 0.303 | 0.530 |
 | | Peak amplitude (px) | 0.123 | 0.156 |
-| XJTU-DV-Beam · 30 recordings | Frequency (Hz) | 0.020 | 0.025 |
-| | Initial amplitude (px) | 1.401 | 2.211 |
-| | Decay coefficient (s⁻¹) | 0.083 | 0.121 |
+| XJTU-DV-Beam · 30 recordings | Frequency (Hz) | 0.057 | 0.060 |
+| | Initial amplitude (px) | 0.613 | 0.772 |
+| | Decay coefficient (s⁻¹) | 0.047 | 0.062 |
 
 For all six methods, see `results/wideband/Table1.csv` and `results/beam/Table2.csv` after running the corresponding commands. The [experimental protocols](experiments/README.md) document trial counts, event selection, amplitude definitions and error metrics.
 
 ## Verification
 
-Run the unit tests without recordings. For completed experiments, pass the task names to the results checker. The second command below checks the loudspeaker and beam tables against the paper's reported precision.
+Run the unit tests without recordings. For completed experiments, pass the task names to the results checker. The results checker reads completed outputs without rerunning any estimator. It checks the trial counts, the shared clean baseline of Figs. 4–5, the Fig. 8 example and both tables at the precision reported in the MST manuscript.
 
 ```bash
 python -m unittest discover -s tests
-python tests/check_results.py wideband beam
+python tests/check_results.py accuracy density noise duration wideband beam
 ```

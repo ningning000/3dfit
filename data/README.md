@@ -8,13 +8,8 @@ Raw data are not distributed in this repository.  The default data directory is 
 
 The beam experiment uses **XJTU-DV: Open-source Dynamic Vision Dataset for
 Non-contact Vibration Measurement and Fault Diagnosis of Mechanical Systems**.
-Information about obtaining this dataset is available from the following
-publication:
-
-Xiang Li, Shupeng Yu, Yaguo Lei, Naipeng Li, and Bin Yang, “Dynamic
-Vision-Based Machinery Fault Diagnosis With Cross-Modality Feature
-Alignment,” *IEEE/CAA Journal of Automatica Sinica*, vol. 11, no. 10,
-pp. 2068–2081, 2024. [Paper and dataset information](https://www.ieee-jas.net/en/article/id/9f2a228e-0131-4345-b542-c9ea35dadf64).
+The dataset is described by Li, X., Yu, S., Chen, X., Lei, Y., Yang, B., and Li, N.
+(2026), [Chinese Journal of Mechanical Engineering, 39, 100163](https://doi.org/10.1016/j.cjme.2025.100163).
 
 After obtaining the dataset, retain its paired `DV`, `LDV`, and supplied
 `Code` directories as shown below.

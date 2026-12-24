@@ -1,4 +1,4 @@
-"""Numerical kernels and configurations shared by the simulated rod and loudspeaker experiments."""
+"""Numerical kernels and configurations shared by all MST experiments."""
 from dataclasses import dataclass, asdict, replace
 import hashlib
 import numpy as np
@@ -44,26 +44,25 @@ class MethodConfig:
 METHOD_CONFIG = MethodConfig()  # 四方法参数；不根据真实频率自动调参
 
 
-def prepare_events(events, duration_s, roi, reference_us=0, polarity=1):
+def prepare_events(events, duration_s, roi, reference_us=0):
+    """Polarity is selected once by each dataset loader before dispatch."""
     xmin, xmax, ymin, ymax = roi
     relative = (events['t'].astype(float)-reference_us)*1e-6
     selected = ((relative >= 0) & (relative < duration_s)
                 & (events['x'] >= xmin) & (events['x'] < xmax)
                 & (events['y'] >= ymin) & (events['y'] < ymax))
-    if polarity is not None:
-        selected &= events['p'] == polarity
     ev = events[selected]
     if len(ev) < 2:
         raise ValueError('所选事件不足')
     return ev, (ev['t'].astype(float)-reference_us)*1e-6
 
 
-def spectral_readout(times, displacement, band, hann=False, padding=False):
+def spectral_readout(times, displacement, band, hann=False, padding=False, *, sampling_hz=None):
     times = np.asarray(times, float)
     displacement = np.asarray(displacement, float)
     if len(times) < 3 or len(times) != len(displacement) or not np.isfinite(displacement).all():
         raise ValueError('频谱分析需要至少3个有限采样值')
-    dt = float(np.median(np.diff(times)))
+    dt = 1. / sampling_hz if sampling_hz is not None else float(np.median(np.diff(times)))
     if dt <= 0 or not np.allclose(np.diff(times), dt, rtol=1e-6, atol=1e-12):
         raise ValueError('频谱输入必须均匀采样且时间递增')
     signal = detrend(displacement, type='linear')
@@ -168,7 +167,7 @@ PERIOD_CONSENSUS_CONFIG = PeriodConsensusConfig()
 def run_3dfit_consensus(events,duration_s,roi,config=METHOD_CONFIG_WIDE,reference_us=0,
                     search=WIDE_SEARCH_CONFIG,period_config=None):
     if period_config is None:period_config=PERIOD_CONSENSUS_CONFIG
-    ev,t=prepare_events(events,duration_s,roi,reference_us,polarity=1)
+    ev,t=prepare_events(events,duration_s,roi,reference_us)
     xc=ev['x'].astype(float)-ev['x'].mean()
     yc=ev['y'].astype(float)-ev['y'].mean()
     _,vectors=np.linalg.eigh(np.cov(np.stack((xc,yc))))
@@ -322,8 +321,8 @@ CONTROL_BLOCK=replace(EXP1_ETVM_BLOCK)
 FIRSTREF_METHOD=replace(CONTROL_METHOD)
 
 
-def run_gpe_50_first(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
-    ev,t=prepare_events(events,duration_s,roi,reference_us,polarity=1)
+def run_gpe_first(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
+    ev,t=prepare_events(events,duration_s,roi,reference_us)
     M,indices,x,y,dropped=frame_coordinates(ev,t,duration_s,roi,config.frame_dt_s)
     counts=np.bincount(indices,minlength=M)
     valid=np.flatnonzero(counts>=max(1,config.gpe_min_events))
@@ -345,7 +344,7 @@ def run_gpe_50_first(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0
     else:
         responses=interp1d(valid,observed,axis=0,kind='linear',bounds_error=False,
             fill_value=(observed[0],observed[-1]))(np.arange(M)).astype(np.complex64)
-    # 旧50 Hz流程：先插值复数响应，再按时间中位响应强度选取可靠像素。
+    # Select reliable pixels using median response strength after complex interpolation.
     median_strength=np.median(np.abs(responses),axis=0)
     first=int(valid[0]);reference=responses[first];reference_strength=np.abs(reference)
     reliable=(median_strength>=np.percentile(median_strength,config.gpe_reliable_percentile))&(reference_strength>1e-8)
@@ -367,8 +366,8 @@ def run_gpe_50_first(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0
         frequency_readout='rectangular FFT; no padding; log-parabolic interpolation')
 
 
-def run_ect_50_frames(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
-    ev,t=prepare_events(events,duration_s,roi,reference_us,polarity=1)
+def run_ect_frames(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
+    ev,t=prepare_events(events,duration_s,roi,reference_us)
     M,indices,_,y,dropped=frame_coordinates(ev,t,duration_s,roi,config.frame_dt_s)
     counts=np.bincount(indices,minlength=M)
     sums=np.bincount(indices,weights=y.astype(float),minlength=M)
@@ -405,25 +404,17 @@ def spectral_readout_continuous(times,displacement,band):
     return result
 
 
-def run_gpe_first_refined(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
-    result=run_gpe_50_first(events,duration_s,roi,config,reference_us)
-    spectrum=spectral_readout_continuous(result['times'],result['displacement'],config.frequency_band_hz)
-    result.update(frequency_hz=spectrum['frequency_hz'],spectrum=spectrum,
-                  frequency_readout='rectangular FFT peak followed by continuous periodogram refinement; no padding')
-    return result
-
-
 def run_ect_frames_refined(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
-    result=run_ect_50_frames(events,duration_s,roi,config,reference_us)
+    result=run_ect_frames(events,duration_s,roi,config,reference_us)
     spectrum=spectral_readout_continuous(result['times'],result['displacement'],config.frequency_band_hz)
     result.update(frequency_hz=spectrum['frequency_hz'],spectrum=spectrum)
     return result
 
 
-def run_etvm_block_rect(events,duration_s,roi,config=METHOD_CONFIG,reference_us=0,
+def cluster_event_blocks(events,duration_s,roi,config=METHOD_CONFIG,reference_us=0,
                    block_config=None):
     if block_config is None:block_config=ETVM_BLOCK_CONFIG
-    ev,t=prepare_events(events,duration_s,roi,reference_us,polarity=1)
+    ev,t=prepare_events(events,duration_s,roi,reference_us)
     x,y=ev['x'].astype(float),ev['y'].astype(float)
     xmin,xmax,ymin,ymax=roi
     width=config.etvm_cover_width_px
@@ -510,30 +501,11 @@ def run_etvm_block_rect(events,duration_s,roi,config=METHOD_CONFIG,reference_us=
                 nodes.append((node_time,node_y,len(members)))
                 info['accepted_nodes']+=1
 
-    if len(nodes)<10:raise ValueError('ETVM-Block合并后轨迹节点不足10个')
-    nodes=np.asarray(nodes)
-    knot_time,inverse=np.unique(nodes[:,0],return_inverse=True)
-    knot_y=np.bincount(inverse,weights=nodes[:,1])/np.bincount(inverse)
-    if len(knot_time)<10:raise ValueError('ETVM-Block不同时间节点不足10个')
-    fs=config.etvm_resampling_hz
-    first,last=np.ceil(knot_time[0]*fs)/fs,np.floor(knot_time[-1]*fs)/fs
-    times=first+np.arange(int(round((last-first)*fs))+1)/fs
-    if len(times)<32:raise ValueError('ETVM-Block轨迹采样不足32个')
-    position=np.interp(times,knot_time,knot_y)
-    displacement=position-position.mean()
-    # 合并完整轨迹后才读频率，不对20 ms小段分别估计或平均频率。
-    spectrum=spectral_readout(times,displacement,config.frequency_band_hz,hann=False,padding=False)
-    return dict(method='ETVM-Block',version='fixed-time cores with halos and core-owned cluster nodes',
-                times=times,displacement=displacement,frequency_hz=spectrum['frequency_hz'],spectrum=spectrum,
-                event_count=len(ev),input_sha256=hashlib.sha256(ev.tobytes()).hexdigest(),
-                nodes=nodes,knot_time=knot_time,knot_position_y=knot_y,
-                cluster_event_coverage=float(covered.mean()),time_coverage=float(np.ptp(times)/duration_s),
-                axis='raw y, no PCA',readout='rectangular native-length FFT peak after merging full trajectory',
-                block_config=asdict(block_config),block_statistics=blocks,
-                coverage_statistics=dict(total_intervals=total_covers,eligible_intervals=eligible_covers,
-                                         duplicate_intervals_skipped=duplicate_covers,hdbscan_calls=cluster_calls,
-                                         temporal_slice_cache_hits=slice_cache_hits,
-                                         max_events_per_call=maximum_events_per_call))
+    if len(ev) != len(events):
+        raise ValueError('ETVM input outside the common ROI or time interval')
+    return np.asarray(nodes, dtype=float).reshape(-1, 3), float(covered.mean())
+
+
 INTEGER_METHOD=replace(FIRSTREF_METHOD,frame_dt_s=.0005,evaluation_dt_s=1./5000.)
 INTEGER_SEARCH=replace(CONTROL_SEARCH)
 INTEGER_PERIOD=replace(CONTROL_PERIOD)

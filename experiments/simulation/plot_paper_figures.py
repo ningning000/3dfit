@@ -12,8 +12,7 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 
-DENSITY_BASELINE_EVENTS = 2400
-DENSITY_LEVELS = [20, 25, 30, 40, 50, 60, 70, 80, 90, 100]
+DENSITY_LEVELS = [30, 35, 40, 45, 50, 60, 80, 100]
 FIG5_LEVELS = [i * 2.5 for i in range(11)]
 NOISE_Y_TICKS = (np.linspace(0, .7, 8), np.arange(0, 51, 10))
 # Same order, colors and symbols as the loudspeaker duration plots.
@@ -36,7 +35,7 @@ FIG3_HZ = [20, 30, 40, 50, 70, 100, 150, *range(200, 1001, 100)]
 FIG3_PX = list(range(2, 21))
 
 
-def accuracy_data(freq_folder, amp_folder, repeat_folder):
+def accuracy_data(freq_folder, amp_folder):
     trials = pd.read_csv(freq_folder / 'frequency_trials.csv', float_precision='round_trip')
     key = 'reference_frequency_hz'
     assert sorted(trials[key].unique()) == FIG3_HZ
@@ -48,9 +47,6 @@ def accuracy_data(freq_folder, amp_folder, repeat_folder):
     np.testing.assert_allclose(trials.err_pct, 100 * (trials.frequency_hz - trials[key]).abs() / trials[key])
     frequency = trials.pivot_table(index=key, columns='method', values='err_pct')[list(STYLES)]
     amplitude = summary(amp_folder.resolve(), 'amplitude', FIG3_PX)
-    repeated = pd.read_csv(repeat_folder / 'summary.csv', index_col='amplitude_true_px',
-                           float_precision='round_trip')
-    amplitude['GPE'] = repeated.loc[FIG3_PX, 'mean_error_percent']
     return frequency, amplitude
 
 
@@ -62,24 +58,22 @@ def noise_data(folder):
     np.testing.assert_allclose(ratios, cases.effective_noise_ratio_percent)
     if (ratios - cases.level).abs().max() >= .15:
         raise ValueError('Unexpected post-filter noise level')
-    for metric, filename, count in [('frequency', 'summary.csv', 600),
-                                     ('amplitude', 'amplitude_summary.csv', 40)]:
-        selected = cases if metric == 'frequency' else cases[cases.seed.between(200, 209)]
-        groups = selected.groupby('level')
-        if not groups.size().reindex(FIG5_LEVELS).eq(count).all():
-            raise ValueError('Unexpected trial count')
-        data = summary(folder.resolve(), metric, FIG5_LEVELS, filename=filename)
+    groups = cases.groupby('level')
+    if not groups.size().reindex(FIG5_LEVELS).eq(600).all():
+        raise ValueError('Unexpected trial count')
+    for metric in ('frequency', 'amplitude'):
+        data = summary(folder.resolve(), metric, FIG5_LEVELS)
         data.index = groups.effective_noise_ratio_percent.mean().loc[FIG5_LEVELS]
         yield data
 
 
-def panel(ax, number, index, data, *, panel_label=True, density_log=False, noise_y_ticks=NOISE_Y_TICKS):
+def panel(ax, number, index, data, *, panel_label=True, noise_y_ticks=NOISE_Y_TICKS):
     metric = ('Frequency', 'Amplitude')[index]
     x = data.index.to_numpy()
     for method, (color, marker, line, face) in STYLES.items():
         values = data[method].to_numpy()
         if not np.isfinite(values).all():
-            raise ValueError(f'Missing values in Fig. {number}, {method}, {metric}')
+            raise ValueError(f'Missing estimates for {method} in Fig. {number}')
         # Retain the nested circle and diamond where the two frequency curves overlap.
         size = 4.5
         if number == 3 and index == 0:
@@ -87,7 +81,9 @@ def panel(ax, number, index, data, *, panel_label=True, density_log=False, noise
         elif number == 4:
             size = 3.8
             if index == 0:
-                size = {'GPE': 6., 'ECT': 2.65}.get(method, size)
+                size = {'GPE': 5.5, 'ECT': 2.7}.get(method, size)
+                if method == 'GPE':
+                    face = 'none'
         ax.plot(x, values, label=method, color=color, marker=marker, linestyle=line,
                 markerfacecolor=face, markersize=size, linewidth=1.25 if number == 4 else 1.5)
     if number == 3 and index == 0:
@@ -106,17 +102,13 @@ def panel(ax, number, index, data, *, panel_label=True, density_log=False, noise
         for curve in ax.lines:
             curve.set_markevery([i for i, a in enumerate(x) if a == 3 or a % 2 == 0])
     elif number == 4:
-        if density_log:
-            ax.set_xscale('log', base=10)
-            ax.set(xlim=(x.min()/1.1, x.max()*1.1), xticks=[3, 5, 10, 20, 50, 100])
-            ax.annotate('Log scale', xy=(1, 0), xycoords='axes fraction',
-                        xytext=(0, -29), textcoords='offset points',
-                        ha='right', va='center', fontsize=8.5)
-            ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f'{value:g}'))
-            ax.xaxis.set_minor_locator(LogLocator(base=10, subs=range(2, 10)))
-            ax.xaxis.set_minor_formatter(NullFormatter())
-        else:
-            set_density_linear_axes(ax, x)
+        ax.set(xlim=(27.5, 102.5), xticks=[30, 40, 50, 60, 80, 100])
+        ax.set_xticks(x, minor=True)
+        ax.tick_params(axis='x', which='minor', length=3.5)
+        top, step = (8, 1) if index == 0 else (50, 10)
+        ax.set_ylim(-.025*top, top)
+        ax.yaxis.set_major_locator(MultipleLocator(step))
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}'))
         ax.set(xlabel='Event density (%)', ylabel=f'Relative {metric.lower()} error (%)')
     else:
         ax.set(xscale='linear', xlim=(-.8, 25.8), xticks=range(0, 26, 5),
@@ -127,6 +119,11 @@ def panel(ax, number, index, data, *, panel_label=True, density_log=False, noise
         ax.set_ylim(ticks[0], ticks[-1])
         ax.yaxis.set_major_formatter(FuncFormatter(lambda y, pos: f'{y:g}'))
 
+    top = np.nanmax(data.to_numpy())
+    if top >= ax.get_ylim()[1]*.98:
+        from matplotlib.ticker import MaxNLocator
+        ax.set_ylim(-.02*top, top*1.12)
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=6))
     ax.tick_params(labelsize=11)
     ax.xaxis.label.set_size(12)
     ax.yaxis.label.set_size(12)
@@ -134,35 +131,13 @@ def panel(ax, number, index, data, *, panel_label=True, density_log=False, noise
     if panel_label:
         ax.text(.5, -.255, ('(a)', '(b)')[index], transform=ax.transAxes, ha='center', va='top',
                 fontsize=11)
-    ax.legend(loc='upper right' if number in (3, 4) else 'upper left', ncol=2, fontsize=9,
-              framealpha=.95, columnspacing=1.15, handlelength=1.9)
-
-
-def set_density_linear_axes(ax, levels):
-    """Show all density errors on linear axes, with minor ticks at sampled levels."""
-    first_tick = int(np.min(levels) // 20) * 20
-    ax.set(xscale='linear', yscale='linear', xlim=(max(0, first_tick - 3), 103),
-           xticks=np.arange(first_tick, 101, 20))
-    _, upper = ax.get_ylim()
-    ax.set_ylim(-.02 * upper, upper)
-    ax.set_xticks(levels, minor=True)
-    ax.tick_params(axis='x', which='minor', length=3.5)
-
-
-def render_density_panels(folder):
-    """Use the paper's linear density axis for saved and recomputed notebook results."""
-    figures = folder / 'figures'
-    figures.mkdir(exist_ok=True)
-    from matplotlib.font_manager import get_font_names
-    font = 'WenQuanYi Zen Hei' if 'WenQuanYi Zen Hei' in get_font_names() else 'DejaVu Sans'
-    with mpl.rc_context({'font.family': font, 'savefig.bbox': None}):
-        for i, metric in enumerate(('frequency', 'amplitude')):
-            fig, ax = plt.subplots(figsize=(5, 3), constrained_layout=True)
-            panel(ax, 4, i, summary(folder.resolve(), metric, DENSITY_LEVELS), panel_label=False)
-            for extension in ('png', 'pdf', 'svg'):
-                fig.savefig(figures / f'Fig_density_{metric}_error.{extension}', dpi=300,
-                            facecolor='white')
-            plt.close(fig)
+    if number == 4:
+        ax.xaxis.label.set_size(11.5)
+        ax.legend(loc='upper right', ncol=2, fontsize=8.8, framealpha=.96,
+                  columnspacing=1, handlelength=1.8, handletextpad=.4)
+    else:
+        ax.legend(loc='upper right' if number == 3 else 'upper left', ncol=2, fontsize=9,
+                  framealpha=.95, columnspacing=1.15, handlelength=1.9)
 
 
 def render(output, figure=None, *, noise_folder=None, accuracy_folders=None, density_folder=None):
@@ -190,14 +165,15 @@ def render(output, figure=None, *, noise_folder=None, accuracy_folders=None, den
             for i, data in enumerate((frequency, amplitude)):
                 panel(axes[i], number, i, data)
             name = f'Fig{number}_rod_{prefix}frequency_and_amplitude_error'
+            dpi = 360 if number == 4 else 600
             for extension in ('pdf', 'png'):
-                fig.savefig(directory / f'{name}.{extension}', dpi=600, facecolor='white')
+                fig.savefig(directory / f'{name}.{extension}', dpi=dpi, facecolor='white')
             # Keep the existing per-panel filenames available for standalone use.
             for i, metric in enumerate(('frequency', 'amplitude')):
                 axes[1 - i].set_visible(False)
                 stem = f'Fig{number}{"ab"[i]}_rod_{prefix}{metric}_error'
                 for extension in ('pdf', 'png'):
-                    fig.savefig(directory / f'{stem}.{extension}', dpi=600, facecolor='white',
+                    fig.savefig(directory / f'{stem}.{extension}', dpi=dpi, facecolor='white',
                                 bbox_inches=Bbox.from_bounds(5 * i, 0, 5, 3.6))
                 axes[1 - i].set_visible(True)
             plt.close(fig)

@@ -40,12 +40,11 @@ def loss_and_gradient(parameters, x, y, time_s, angular_time, sample_weights=Non
     return float(loss), gradient
 
 
-def fit_negative_events(events, segment_start_s, search_hz, decay_bounds, max_fit_events):
+def fit_negative_events(events, segment_start_s, search_hz, decay_bounds):
     """Read the native frequency, amplitude and decay from the joint fit."""
     if len(events) < 1000 or np.any(events['p'] != 0):
         raise ValueError('The beam fit requires at least 1000 negative events')
-    stride = max(1, int(np.ceil(len(events) / max_fit_events)))
-    samples = events[::stride]
+    samples = events
     x = samples['x'].astype(np.float64)
     y = samples['y'].astype(np.float64)
     x -= x.mean()
@@ -125,7 +124,7 @@ def fit_negative_events(events, segment_start_s, search_hz, decay_bounds, max_fi
     return dict(
         frequency_hz=frequency, amplitude_px=abs(amplitude) / np.hypot(a, b),
         decay_per_s=decay, phase_rad=phase, normal=[a, b], offset=offset,
-        event_count=len(events), fit_event_count=len(samples), stride=stride,
+        event_count=len(events), fit_event_count=len(samples), stride=1,
         chosen_attempt=chosen, loss=float(result.fun),
     ), attempts
 
@@ -143,8 +142,7 @@ def time_bin_weights(time_s, bin_s, bin_count):
 def refine_with_time_weights(events, segment_start_s, duration_s, search_hz, decay_bounds, seed):
     """Refit the original surface using only inverse-square-root time-bin weights."""
     saved_fit = seed['fit']
-    stride = saved_fit['stride']
-    samples = events[::stride]
+    samples = events
     if len(events) != saved_fit['event_count'] or len(samples) != saved_fit['fit_event_count']:
         raise ValueError('The weighted fit must retain the same events as its starting fit')
     x = samples['x'].astype(np.float64)

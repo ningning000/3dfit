@@ -28,6 +28,8 @@ def plot_combined(summary, figures):
         step = 1 if metric == 'frequency' else 2
         peak = summary[metric + '_error'].max()
         top = (int(peak / step) + 1) * step
+        if metric == 'amplitude':
+            top = max(16, top)
         ax.set_yticks(range(0, top + 1, step))
         # Leave space below the zero tick for small frequency errors.
         ax.set_ylim(-0.025 * top if metric == 'frequency' else 0, top)

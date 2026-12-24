@@ -74,18 +74,18 @@ def make_inputs(level, center, seed, output, noise_y, min_other_events, *,
     return observed, counts
 
 
-def calculate(task, inputs):
+def calculate(task, inputs, trackers, experiment):
     level, center, seed = task
-    case_id = f'noise_{level:g}_y{center:.2f}_seed{seed}'
+    case_id = f'{experiment}_{level:g}_y{center:.2f}_seed{seed}'
     events, counts = inputs
     record = dict(
-        case_id=case_id, level=level, center_y_px=center, seed=seed, input_events=len(events),
+        experiment=experiment, case_id=case_id, level=level, center_y_px=center, seed=seed, input_events=len(events),
         input_sha256=density.input_digest(events.tobytes()), positive_events=int((events['p'] == 1).sum()),
         negative_events=int((events['p'] == -1).sum()), polarity='both', reference_us=0,
         roi=json.dumps(rod.ROI), duration_s=density.DURATION_S, frame_dt_s=density.FRAME_DT_S,
         gpe_min_events=MIN_EVENTS, ect_min_events=MIN_EVENTS,
-        vibes_mode='fixed-profile',
+        vibes_mode='haste+profile',
         reference_frequency_hz=density.FREQUENCY_HZ, reference_amplitude_px=density.AMPLITUDE_PX,
         **counts,
     )
-    return density.measure_case(events, record)
+    return density.measure_case(events, record, trackers)

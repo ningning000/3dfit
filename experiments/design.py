@@ -62,8 +62,8 @@ def draw_edge_schematic(axis, y_ticks, color):
                       annotation_clip=False, fontsize=17)
 
     corner = project((1, 0, 0))
-    label_floor_axis(project((0, 0, 0)), corner, 'X(px)', ('190', '200', '210'), 0.50)
-    label_floor_axis(corner, project((1, 1, 0)), 'Z(px)', ('', '200', '210'), 0.54)
+    label_floor_axis(project((0, 0, 0)), corner, 'X(px)', ('54', '64', '74'), 0.50)
+    label_floor_axis(corner, project((1, 1, 0)), 'Z', ('', '', ''), 0.54)
 
     # 箭头沿 Y 轴从静止位置指向边缘的上下运动方向。
     center = project((0.5, 0.53, 0.5))
@@ -82,50 +82,20 @@ def draw_edge_schematic(axis, y_ticks, color):
     axis.set_axis_off()
 
 
-def fig2a_center_events(sigma=0.25, equilibrium_y=200.):
-    """Fig. 2(a) 示意数据，仅计算杆上缘中心列。与正式实验的生成参数相互独立。"""
-    from scipy.special import ndtr
-
-    # 整根杆只抽取一次峰值灰度。默认参数供原 σ=0.25 px 实验复核。
-    peak = np.random.default_rng(1129).normal(200., 10. / 3)
-    times = np.linspace(0., 0.03, 6001)  # 相邻灰度帧间隔 5 μs
-    edge = equilibrium_y + 5. * np.sin(2 * np.pi * 100. * times)
-    rows = np.arange(176, 224)
-
-    # 背景灰度为 0。对高斯模糊后的亮杆在每个像素宽度上积分。
-    def primitive(d):
-        u = d / sigma
-        return d * ndtr(u) + sigma * np.exp(-0.5 * u**2) / np.sqrt(2 * np.pi)
-
-    def pixel_response(d):
-        return primitive(d + 0.5) - primitive(d - 0.5)
-
-    distance = rows[None, :] - edge[:, None]
-    profile = pixel_response(distance) - pixel_response(distance - 48.)
-    log_brightness = np.log1p(peak * np.clip(profile, 0., 1.))
-    prev, curr = log_brightness[:-1], log_brightness[1:]
-
-    # 对三个非零对数亮度等级，保留两种极性，插值得到触发时间。
-    blocks = []
-    for fraction in (0.25, 0.50, 0.75):
-        level = fraction * np.log1p(peak)
-        up = (prev <= level) & (level <= curr)
-        down = (curr <= level) & (level <= prev)
-        i, j = np.nonzero((up | down) & (prev != curr))
-        ratio = (level - prev[i, j]) / (curr[i, j] - prev[i, j] + 1e-12)
-        t_us = np.rint(1e6 * (times[i] + ratio * (times[i + 1] - times[i]))).astype(int)
-        blocks.append(np.column_stack((t_us, rows[j], np.where(up[i, j], 1, -1))))
-    events = np.concatenate(blocks)
-    events = events[(events[:, 0] >= 0) & (events[:, 0] < 30000)]
-    return events[events[:, 0].argsort(kind='stable')]
+def fig2a_center_events(sample):
+    """First three cycles at the upper edge of the Fig. 3(b) rod."""
+    config = sample['config']
+    ev = sample['events']
+    return ev[(ev['x'] == config.width // 2) & (ev['y'] < config.center_y_px)
+              & (ev['t'] < 30_000)]
 
 
-def plot_simulation_design(output_dir=None):
+def plot_simulation_design(sample, output_dir=None):
     from matplotlib.ticker import FormatStrFormatter
 
-    t_us, y, _ = fig2a_center_events(sigma=1.0, equilibrium_y=201.).T
+    events = fig2a_center_events(sample)
     color = '#2465a8'
-    y_ticks = (195, 200, 205)
+    y_ticks = (19, 24, 29)
     with plt.rc_context({'font.family': 'DejaVu Sans', 'savefig.bbox': None,
                          'pdf.fonttype': 42}):
         fig = plt.figure(figsize=(342 / 72, 370 / 72))
@@ -134,9 +104,9 @@ def plot_simulation_design(output_dir=None):
         draw_edge_schematic(scene, y_ticks, color)
 
         axis = fig.add_axes([left, 0.145, width, 0.232])
-        axis.scatter(t_us * 1e-6, y, s=6, color=color, edgecolors='none',
+        axis.scatter(events['t'] * 1e-6, events['y'], s=7, color=color, edgecolors='none',
                      linewidths=0, zorder=3)
-        axis.set(xlim=(-0.00026, 0.03026), ylim=(193., 207.),
+        axis.set(xlim=(-0.00026, 0.03026), ylim=(17., 31.),
                  xticks=(0, 0.01, 0.02, 0.03), yticks=y_ticks)
         axis.xaxis.set_major_formatter(FormatStrFormatter('%.2f'))
         axis.set_xlabel('Time(s)', fontsize=20, labelpad=4)
@@ -194,8 +164,8 @@ def plot_rod_simulation(sample):
 
 
 def run(output, data=None):
-    plot_simulation_design(output)
-    sample = generate_rod_events(RodSimulationConfig(rod_thickness_px=48, threshold_fraction=.15))
+    sample = generate_rod_events(RodSimulationConfig(rod_thickness_px=48))
+    plot_simulation_design(sample, output)
     fig = plot_rod_simulation(sample)
     fig.savefig(output/'rod_preview.png', dpi=200)
     plt.close(fig)

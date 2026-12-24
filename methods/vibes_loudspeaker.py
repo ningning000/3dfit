@@ -198,12 +198,12 @@ def score_candidate_tracks(events, times, duration, candidates):
 
 
 def measure_vibes(events, times, duration, roi, binaries, *, check_quality, edge_consensus=False,
-                  readout=VibESReadout()):
+                  readout=VibESReadout(), native_precision=False):
     attempts = []
     candidates = []
     for patch, binary in binaries.items() if len(events) else ():
         for seed in seeds(events, roi, patch):
-            track = haste_track(events, times, binary, seed)
+            track = haste_track(events, times, binary, seed, native_precision=native_precision)
             setup = dict(haste_patch_px=patch, seed_x_px=seed[0], seed_y_px=seed[1])
             try:
                 estimate = estimate_trajectory(track, duration, check_quality=check_quality, readout=readout)

@@ -11,13 +11,13 @@ def measure_case(events, case, roi, binaries, config, *, signals=None, frame_dt_
     times = (events['t'].astype(float)-reference)*1e-6
     frame_config = base.METHOD if frame_dt_s is None else replace(base.METHOD, frame_dt_s=frame_dt_s)
 
-    def reconstructed(method, result, *, log_peak=False):
+    def reconstructed(method, result):
         if 'input_sha256' in result and result['input_sha256'] != case['input_sha256']:
             raise ValueError('The estimator used different events')
         if signals is not None:
             signals[method] = (result['times'], result['displacement'])
         spectrum = result['spectrum']
-        frequency = spectrum['original_log_parabolic_frequency_hz'] if log_peak else result['frequency_hz']
+        frequency = result['frequency_hz']
         return dict(frequency_hz=frequency, **base.native_spectrum_amplitude(spectrum))
 
     def fit_3dfit():
@@ -57,12 +57,12 @@ def measure_case(events, case, roi, binaries, config, *, signals=None, frame_dt_
         return result if signals is None else capture_track('EC-Line-SHM', *result)
 
     estimates = {
-        'GPE': lambda: reconstructed('GPE', base.gpe_zero_spatial_border(
-            events, duration, roi, reference, config=frame_config), log_peak=True),
+        'GPE': lambda: reconstructed('GPE', base.MODEL.run_gpe_first(
+            events, duration, roi, frame_config, reference)),
         'ECT': lambda: reconstructed('ECT', base.MODEL.run_ect_frames_refined(
             events, duration, roi, frame_config, reference)),
         'ETVM': lambda: reconstructed('ETVM', base.etvm_trajectory(
-            events, duration, roi, reference, node_screening=False)),
+            events, duration, roi, reference)),
         'VibES': fit_vibes,
         'EC-Line-SHM': fit_line,
         '3DFIT': fit_3dfit,

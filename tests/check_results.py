@@ -12,7 +12,7 @@ import plot_paper_figures as plots
 
 METHODS = ['GPE', 'ECT', 'ETVM', 'VibES', 'EC-Line-SHM', '3DFIT']
 TABLE1 = [
-    [.826, 2.320, .562, 1.020],
+    [1.261, 2.838, 1.428, 2.237],
     [.736, 1.129, .509, .925],
     [1.496, 2.638, .590, 1.001],
     [.514, 1.146, .271, .437],
@@ -20,12 +20,22 @@ TABLE1 = [
     [.303, .530, .123, .156],
 ]
 TABLE2 = [
-    [.084, .107, 3.928, 9.455, .302, .454],
-    [.080, .105, 2.194, 3.012, .183, .206],
-    [.053, .056, 4.486, 5.684, .342, .406],
-    [.097, .117, 1.404, 1.671, .079, .138],
-    [.092, .099, 1.096, 1.765, .281, .295],
-    [.020, .025, 1.401, 2.211, .083, .121],
+    [.122, .145, 13.018, 28.076, 1.740, 4.332],
+    [.114, .122, 1.839, 2.127, .083, .103],
+    [.104, .109, 1.790, 2.318, .199, .252],
+    [.079, .099, 1.228, 1.457, .103, .117],
+    [.049, .052, 1.295, 1.576, .094, .126],
+    [.057, .060, .613, .772, .047, .062],
+]
+
+# Fig. 8, Off_set1_trail3. Columns are f (Hz), A0 (px), lambda (1/s).
+FIG8 = [
+    [6.925630, 27.878562, 1.923879],
+    [6.906644, 19.503890, .977916],
+    [7.070799, 21.513221, .979655],
+    [6.972899, 23.698140, 1.144834],
+    [6.950554, 22.470367, .934274],
+    [6.934802, 21.642337, .918562],
 ]
 
 
@@ -33,14 +43,34 @@ def read(path):
     return pd.read_csv(path, low_memory=False, float_precision='round_trip')
 
 
-def check_trials(frame, keys, n, shared=True):
+def check_trials(frame, keys, n):
     assert set(frame.method) == set(METHODS)
     assert len(frame) == n * len(METHODS)
     assert not frame.duplicated(keys+['method']).any()
     groups = frame.groupby(keys)
     assert len(groups) == n and groups.size().eq(6).all()
-    if shared:
-        assert groups.input_sha256.nunique().eq(1).all()
+    assert groups.input_sha256.nunique().eq(1).all()
+
+
+def check_beam(rows, count):
+    check_trials(rows, ['case_id'], count)
+    assert rows.input_polarity.eq('negative').all()
+    assert rows.delay_s.eq(.2).all() and rows.duration_s.eq(1).all()
+    surface = rows[rows.method == '3DFIT']
+    assert surface.fit_events.eq(surface.negative_events).all()
+    assert surface.time_weighted.eq(True).all()
+
+
+def check_clean_baseline(root):
+    keys = ['center_y_px', 'seed', 'method']
+    def baseline(task, level):
+        raw = read(root/task/'raw_results.csv')
+        return raw[raw.level == level].set_index(keys).sort_index()
+    density, noise = baseline('density', 100), baseline('noise', 0)
+    pd.testing.assert_series_equal(density.input_sha256, noise.input_sha256)
+    cols = ['frequency_hz', 'amplitude_px']
+    np.testing.assert_allclose(density[cols], noise[cols], equal_nan=True)
+
 
 
 def metrics(frame, columns, summary, expected):
@@ -59,26 +89,50 @@ def check(task, folder):
         freq = read(folder/'frequency/frequency_trials.csv')
         check_trials(freq, ['reference_frequency_hz','phase_index'], 16*8)
         amp = read(folder/'amplitude/raw_results.csv')
-        check_trials(amp[amp.level.between(2,20)], ['case_id'], 19*8)
-        repeated = read(folder/'gpe_phases/summary.csv').set_index('amplitude_true_px')
-        assert repeated.loc[plots.FIG3_PX,'total'].eq(64).all()
-        panels = plots.accuracy_data(*(folder/d for d in ('frequency','amplitude','gpe_phases')))
-        assert all(np.isfinite(panel).all().all() for panel in panels)
+        check_trials(amp, ['case_id'], 19*8)
+        assert amp.groupby('level').center_y_px.nunique().reindex(plots.FIG3_PX).eq(8).all()
+        freq_curve, amp_curve = plots.accuracy_data(folder/'frequency', folder/'amplitude')
+        assert np.isfinite(freq_curve).all().all() and np.isfinite(amp_curve).all().all()
+        np.testing.assert_allclose(freq_curve.loc[20, METHODS],
+            [.729968, .519685, 1.847418, .138132, .058466, .000009], atol=5e-7, rtol=0)
+        np.testing.assert_allclose(amp_curve.at[2, 'GPE'], 30.418901, atol=.0005, rtol=0)
     elif task in ('density','noise'):
         raw = read(folder/'raw_results.csv')
-        levels, repeats = (plots.DENSITY_LEVELS,160) if task == 'density' else (plots.FIG5_LEVELS,600)
+        levels = plots.DENSITY_LEVELS if task == 'density' else plots.FIG5_LEVELS
+        repeats = 600
+        assert raw.input_events.eq(raw.retained_signal_events + raw.retained_noise_events).all()
+        assert raw.gpe_min_events.eq(3).all() and raw.ect_min_events.eq(3).all()
+        assert raw.polarity.eq('both').all()
+        assert raw.groupby(['level', 'center_y_px']).seed.nunique().eq(150).all()
         check_trials(raw, ['case_id'], len(levels)*repeats)
         assert raw.groupby('level').size().reindex(levels).eq(repeats*6).all()
         if task == 'noise':
+            assert raw.signal_events.eq(9600).all()
+            assert np.isfinite(raw[['frequency_hz', 'amplitude_px']].to_numpy()).all()
             panels = list(plots.noise_data(folder))
             assert all(np.isfinite(panel).all().all() for panel in panels)
+            np.testing.assert_allclose(panels[0]['GPE'].iloc[[0, 4, -1]],
+                [.355163, .315315, .362448], atol=5e-6, rtol=0)
+            np.testing.assert_allclose(panels[1].iloc[-1].loc[METHODS],
+                [37.794421, 33.268214, 43.741425, 30.834431, 17.984036, 17.034863],
+                atol=.0005, rtol=0)
         else:
-            np.testing.assert_allclose(raw.input_events, raw.level*24)
+            np.testing.assert_allclose(raw.signal_events, raw.level*96)
+            assert raw.retained_noise_events.eq(0).all()
+            density = plots.summary(folder.resolve(), 'frequency', levels)
+            np.testing.assert_allclose(density.loc[30, METHODS],
+                [5.605541, .314395, .616500, 7.080046, .398427, .097750], atol=.0005, rtol=0)
+            valid = raw[raw.method == 'VibES'].groupby('level')
+            for metric in ('frequency_hz', 'amplitude_px'):
+                assert valid[metric].count().loc[[30,35,40]].tolist() == [8,174,552]
     elif task in ('duration','wideband'):
         trials = read(folder/'trials.csv')
         check_trials(trials, ['stem'], 360 if task == 'duration' else 16)
         if task == 'duration':
             assert trials.groupby(['duration_s','method']).size().eq(40).all()
+            summary = read(folder/'duration_summary.csv').set_index(['duration_s', 'method'])
+            np.testing.assert_allclose(summary.loc[(.01, '3DFIT'), ['frequency_error','amplitude_error']],
+                                       [.566092, 3.681575], atol=.0005, rtol=0)
             with np.load(folder/'Fig7_curves.npz') as data:
                 for key in ['time_s',*METHODS]:
                     assert data[key].shape == (1000,) and np.isfinite(data[key]).all()
@@ -87,7 +141,11 @@ def check(task, folder):
             metrics(trials, ['frequency_absolute_hz','amplitude_absolute_px'],folder/'Table1.csv',TABLE1)
     else:
         single = read(folder/'cases/Off_set1_trail3/relative_to_ldv.csv')
-        check_trials(single, ['case_id'], 1, shared=False)
+        check_beam(single, 1)
+        assert single.negative_events.eq(344185).all()
+        cols = ['estimated_frequency_hz','estimated_A0_px','estimated_decay_per_s']
+        np.testing.assert_allclose(single.set_index('method').loc[METHODS,cols], FIG8,
+                                   rtol=0, atol=.0005)
         errors = ['frequency_abs_error','amplitude_abs_error','decay_abs_error']
         assert np.isfinite(single[errors]).all().all()
         with np.load(folder/'Fig8_curves.npz') as data:
@@ -100,7 +158,7 @@ def check(task, folder):
                 assert np.all(np.diff(supported) == 1)
         if task == 'beam':
             all_rows = read(folder/'all_trials_method_metrics.csv')
-            check_trials(all_rows, ['case_id'], 30, shared=False)
+            check_beam(all_rows, 30)
             selected = all_rows[all_rows.case_id == 'Off_set1_trail3']
             np.testing.assert_allclose(single.set_index('method').loc[METHODS,errors],
                                        selected.set_index('method').loc[METHODS,errors])
@@ -115,3 +173,7 @@ if __name__ == '__main__':
     for name in args.tasks:
         check(name,args.results.resolve()/name)
         print(name,'OK')
+
+    if {'density', 'noise'}.issubset(args.tasks):
+        check_clean_baseline(args.results.resolve())
+        print('Shared clean baseline OK')

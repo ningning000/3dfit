@@ -89,13 +89,17 @@ def harmonic_readout(times, y, frequency):
     return float(np.hypot(*coefficients[1:])), float(np.sqrt(np.mean(residual ** 2)))
 
 
-def haste_track(events, times, binary, seed):
+def haste_track(events, times, binary, seed, *, native_precision=False):
     data = io.StringIO()
     data.write(f'{seed[0]} {seed[1]}\n')
     np.savetxt(data, np.column_stack([times, events['x'], events['y']]), fmt=['%.6f', '%d', '%d'])
     output = subprocess.run([str(binary)], input=data.getvalue(), text=True,
                             check=True, capture_output=True).stdout
-    return pd.read_csv(io.StringIO(output)).groupby('time_s', as_index=False).mean()
+    track = pd.read_csv(io.StringIO(output))
+    if native_precision:
+        # Recover the original tracker floats before merging simultaneous updates.
+        track = track.astype(np.float32).astype(float)
+    return track.groupby('time_s', as_index=False).mean()
 
 
 def estimate_edge(surface, rng):

@@ -1,6 +1,8 @@
 """Fig. 8 and Table 2 share this one trial pipeline."""
 import json
-import os
+import hashlib
+from dataclasses import replace
+from scipy.integrate import cumulative_trapezoid
 import re
 import sys
 from pathlib import Path
@@ -13,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'methods/beam'), str(ROOT/'methods')]
 import batch
 import beam_plot as fig
-import fast_worker_negative as worker
+import experiment as core
+import xjtu_methods as beam
+from etvm import etvm_trajectory
 from refined_negative_3dfit import fit_negative_events, refine_with_time_weights
 
 
@@ -30,93 +34,138 @@ def pairs(data):
     return [dict(case_id=name, dat_file=dv[name], ldv_file=ldv[name]) for name in sorted(dv)]
 
 
+def read_interval(trial, cfg):
+    from utils.io.psee_loader import PSEELoader
+    delay, duration = cfg['delay_s'], cfg['duration_s']
+    loader = PSEELoader(trial['dat_file'])
+    raw = loader.load_n_events(loader.event_count())
+    if np.any(np.diff(raw['t'].astype(np.int64)) < 0):
+        raw.sort(order='t')
+    start = beam.xjtu_detect_event_impact(raw)[0] + delay
+    selected = beam.xjtu_select_roi_window(raw, start, duration, cfg['roi'])
+    events = beam.xjtu_pack_events(selected)
+    # Deterministic ordering for equal timestamps across all six methods.
+    events.sort(order='t')
+    events = events[events['p'] == 0]
+
+    ldv = np.loadtxt(trial['ldv_file'], skiprows=5)
+    impact, baseline, *_ = beam.xjtu_detect_ldv_impact(ldv[:, 0], ldv[:, 1])
+    ldv_start = impact + delay
+    part = ldv[(ldv[:, 0] >= ldv_start) & (ldv[:, 0] < ldv_start + duration)]
+    t = part[:, 0] - ldv_start
+    motion = cumulative_trapezoid(part[:, 1] - baseline, part[:, 0], initial=0.)
+    motion -= motion.mean()
+    fs = 1 / np.median(np.diff(t))
+    seed = beam.xjtu_fft_metrics(t, motion, (5., min(1500., .5*fs)))['frequency_hz']
+    band = (1., min(100., .5*fs))
+    ref = beam.fit_damped_sinusoid(t, motion, band, seed)
+    scale = 1000 * cfg['pixel_per_mm']
+    case = dict(case_id=trial['case_id'], roi=json.dumps(cfg['roi']), duration_s=duration,
+                delay_s=delay, event_segment_start_s=start, ldv_segment_start_s=ldv_start,
+                pixel_per_mm=cfg['pixel_per_mm'], ldv_samples=len(t), input_polarity='negative',
+                negative_events=len(events), input_sha256=hashlib.sha256(events.tobytes()).hexdigest(),
+                ldv_frequency_hz=ref['frequency_hz'], ldv_A0_px=initial_amplitude(ref)*scale,
+                ldv_decay_per_s=ref['decay_per_s'], ldv_r2=ref['r_squared'])
+    return case, events, t, motion*scale, band
+
+
+def initial_amplitude(fit):
+    # The first supported sample can be later than the common interval origin.
+    return fit['amplitude_at_segment_start'] * np.exp(fit['decay_per_s'] * fit['times'][0])
+
+
 def measure(task):
-    trial, bins, out = task
+    trial, bins, out, cfg = task
+    case, events, t, ldv, band = read_interval(trial, cfg)
     name = trial['case_id']
-    job = dict(case=trial, fingerprint=worker.sha_file(trial['dat_file']) + worker.sha_file(trial['ldv_file']))
-    base = {r['method']: r for r in worker.process_case(job)['rows']}
-    cfg = worker._CTX['context']['configuration']
-    # Keep the intermediate orientation reference and native caches separate from
-    # the six final estimates and their shared LDV grid.
-    folder = out/'_intermediate'/'cases'/name
     final = out/'cases'/name
     final.mkdir(parents=True, exist_ok=True)
-    for r in base.values():
-        if not r['success']:
-            raise RuntimeError((name, r['method'], r['failure_reason']))
-    keys = (*batch.CASE_COLUMNS, *(ref for _, ref in batch.METRICS.values()), 'input_sha256')
-    case = {k: base['ECT'][k] for k in keys}
-    case.update(negative_sha256=base['3DFIT']['input_sha256'],
-                events_path=str(folder/'roi_events.npz'), ldv_path=str(folder/'ldv_reference.npz'))
-    aligned, relative, roi, t = batch.load_case(case)
-    with np.load(case['events_path']) as data:
-        events = data['events']
-    with np.load(case['ldv_path']) as data:
-        curves = {'LDV': data['displacement_px']}
-    for method in ('GPE','ECT','ETVM'):
-        with np.load(folder/'signals'/(method+'_common_LDV_times.npz')) as data:
-            np.testing.assert_allclose(data['time_s'],t)
-            curves[method] = data['displacement_px']
-
-    negative = events[events['p']==0]
-    params = cfg['search_hz'], cfg['decay_bounds']
     start, duration = case['event_segment_start_s'], case['duration_s']
-    seed, attempts = fit_negative_events(negative, start, *params, cfg['three_dfit_negative']['max_fit_events_per_polarity'])
-    fit, diagnostic = refine_with_time_weights(negative, start, duration, *params, dict(fit=seed, attempts=attempts))
-    if fit is None:
-        raise RuntimeError(diagnostic)
-    worker.save_json(final/'surface.json', fit)
-    worker.save_json(final/'fit_diagnostics.json', diagnostic)
-    wave = -fit['amplitude_px']*np.exp(-fit['decay_per_s']*t)*np.sin(2*np.pi*fit['frequency_hz']*t+fit['phase_rad'])
-    curves['3DFIT'] = wave-wave.mean()
-    base['3DFIT'].update(estimated_frequency_hz=fit['frequency_hz'], estimated_A0_px=fit['amplitude_px'],
-                         estimated_decay_per_s=fit['decay_per_s'])
-
-    vibes, track, attempts = fig.measure_beam_vibes(aligned, relative, roi, duration, bins)
-    line, positions = fig.measure_beam_ec(aligned, relative, roi, duration)
-    for method, result, trajectory in [('VibES',vibes,track), ('EC-Line-SHM',line,positions)]:
-        freq = result['frequency_hz']
-        curves[method] = fig.on_beam_sample_times(t, trajectory, freq)
-        amp, decay = fig.beam_envelope(t, curves[method], freq)
-        base[method] = dict(method=method, **case, estimated_frequency_hz=freq,
-                            estimated_A0_px=amp, estimated_decay_per_s=decay)
-    columns = [*keys, 'method', *(est for est,_ in batch.METRICS.values())]
-    table = batch.add_errors(pd.DataFrame([base[m] for m in fig.METHODS])[columns])
-    table['samples'] = [int(np.isfinite(curves[m]).sum()) for m in fig.METHODS]
-    table['input_polarity'] = np.where(table.method.eq('3DFIT'),'negative','positive')
-    table.to_csv(final/'relative_to_ldv.csv',index=False)
+    ref = round(start * 1e6)
+    relative = (events['t'].astype(np.int64) - ref)*1e-6
+    aligned, roi = fig.beam_motion_input(events, cfg['roi'])
+    aligned_hash = hashlib.sha256(aligned.tobytes()).hexdigest()
+    curves, rows = {'LDV': ldv}, []
+    events.flags.writeable = aligned.flags.writeable = False
+    for method in fig.METHODS:
+        row = dict(case, method=method)
+        if method in ('GPE', 'ECT', 'ETVM'):
+            if method == 'ETVM':
+                config = replace(core.METHOD, **cfg['etvm'])
+                trace = etvm_trajectory(aligned, duration, roi, ref, config=config, hann_padded=False)
+            else:
+                estimator = core.F.run_gpe_first if method == 'GPE' else core.F.run_ect_frames_refined
+                trace = estimator(aligned, duration, roi, core.METHOD, ref)
+            f = trace['frequency_hz']
+            if trace['input_sha256'] != aligned_hash:
+                raise ValueError(f'{name}: {method} changed the shared input')
+            field = 'position' if method == 'ETVM' else 'displacement'
+            y = np.interp(t, trace['times'], trace[field])
+            y -= y.mean()
+        elif method in ('VibES', 'EC-Line-SHM'):
+            if method == 'VibES':
+                result, track, _ = fig.measure_beam_vibes(aligned, relative, roi, duration, bins)
+                row['tracking_path'] = result['tracking_path']
+            else:
+                result, track = fig.measure_beam_ec(aligned, relative, roi, duration)
+            f = result['frequency_hz']
+            y = fig.on_beam_sample_times(t, track, f)
+        else:
+            params = cfg['frequency_band_hz'], cfg['decay_bounds']
+            seed, attempts = fit_negative_events(events, start, *params)
+            if seed is None:
+                raise RuntimeError(f'{name}: no converged 3DFIT candidate')
+            fit, diagnostic = refine_with_time_weights(events, start, duration, *params,
+                                                       dict(fit=seed, attempts=attempts))
+            if fit is None or diagnostic['fit_event_count'] != len(events):
+                raise RuntimeError((name, diagnostic))
+            core.write_json(final/'surface.json', fit)
+            core.write_json(final/'fit_diagnostics.json', diagnostic)
+            row.update(time_weighted=True, fit_events=diagnostic['fit_event_count'])
+            f, amp, decay = fit['frequency_hz'], fit['amplitude_px'], fit['decay_per_s']
+            y = -amp*np.exp(-decay*t)*np.sin(2*np.pi*f*t+fit['phase_rad'])
+            y -= y.mean()
+        if method != '3DFIT':
+            # Report native frequency. The damped fit supplies only A0 and decay.
+            grid_size = 7 if method in ('VibES', 'EC-Line-SHM') else 5
+            envelope = beam.fit_damped_sinusoid(t, y, band, f, grid_size=grid_size)
+            amp, decay = initial_amplitude(envelope), envelope['decay_per_s']
+            row['envelope_frequency_hz'] = envelope['frequency_hz']
+        curves[method] = y
+        row.update(estimated_frequency_hz=f, estimated_A0_px=amp, estimated_decay_per_s=decay,
+                   samples=int(np.isfinite(y).sum()))
+        rows.append(row)
+    table = batch.add_errors(pd.DataFrame(rows))
+    table.to_csv(final/'relative_to_ldv.csv', index=False)
     np.savez_compressed(final/'curves.npz', time_s=t, **curves)
-    if name == 'Off_set1_trail3':
+    if name == cfg['example']:
         np.savez_compressed(out/'Fig8_curves.npz', time_s=t, **curves)
-        fig.plot(t, curves, events[events['p']==1], relative, duration, out)
+        fig.plot(t, curves, events, relative, duration, out)
     return table
 
 
 def run(data, out, haste, workers, single):
     data = data/'XJTU-DV-Beam'
-    os.environ['BEAM_DATA'] = str(data)
+    sys.path.insert(0, str(data/'Code'))
+    cfg = json.loads((ROOT/'configs/beam.json').read_text())
     cases = pairs(data)
     if single:
-        cases = [c for c in cases if c['case_id']=='Off_set1_trail3']
+        cases = [c for c in cases if c['case_id'] == cfg['example']]
     if len(cases) != (1 if single else 30):
-        raise ValueError('Expected Off_set1_trail3 for Fig. 8 or 30 pairs for Table 2')
-    params = json.loads((ROOT/'configs/beam.json').read_text())
-    settings = dict(output=str(out/'_intermediate'),topology_cache=str(out/'topology'),delay_s=.05,
-                    parameters=params['parameters'], parameter_fingerprint=params['fingerprint'],
-                    calibration_cases=params['calibration_cases'], resume=False)
+        raise ValueError('Expected the Fig. 8 example or all 30 pairs for Table 2')
+    core.write_json(out/'protocol.json', cfg)
+    frames = []
     with TemporaryDirectory() as tmp:
-        bins = fig.build_beam_haste(haste,Path(tmp))
-        with ProcessPoolExecutor(max_workers=min(workers,len(cases)),initializer=worker.initialize,
-                                 initargs=(settings,)) as pool:
-            frames = []
-            for trial, table in zip(cases,pool.map(measure, [(case,bins,out) for case in cases])):
+        bins = fig.build_beam_haste(haste, Path(tmp))
+        with ProcessPoolExecutor(max_workers=min(workers, len(cases))) as pool:
+            for trial, table in zip(cases, pool.map(measure, [(c, bins, out, cfg) for c in cases])):
                 frames.append(table)
                 print(trial['case_id'], flush=True)
-    result = pd.concat(frames,ignore_index=True)
+    result = pd.concat(frames, ignore_index=True)
     if single:
         print(result[['method','frequency_abs_error','amplitude_abs_error','decay_abs_error']].to_string(index=False))
         return
-    result.to_csv(out/'all_trials_method_metrics.csv',index=False)
+    result.to_csv(out/'all_trials_method_metrics.csv', index=False)
     summary = batch.summarize(result)
-    summary.to_csv(out/'Table2.csv',index=False)
+    summary.to_csv(out/'Table2.csv', index=False)
     print(summary.to_string(index=False))

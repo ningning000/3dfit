@@ -1,8 +1,5 @@
 """Find the injection count by measured post-filter noise ratio, before estimation."""
 import json
-from unittest.mock import patch
-
-import numpy as np
 
 import run_rod_noise as n
 
@@ -41,29 +38,19 @@ def select_inputs(task, output):
     return chosen
 
 
-def hann_readout(times, displacement, band):
-    return n.rod.frozen.F.spectral_readout(times, displacement, band, hann=True, padding=True)
-
-
-def match(task, output):
+def density_inputs(task, output):
+    """Thin the 9,600-event baseline first, then apply the same filter as Fig. 5."""
     level, center, seed = task
-    fn = output/'cases'/f'noise_{level:g}_y{center:.2f}_seed{seed}.json'
+    count = round(n.BASELINE_EVENTS * level / 100)
+    return n.make_inputs(0, center, seed, output, **dict(settings, signal_events=count))
+
+
+def match(task, output, experiment, trackers):
+    level, center, seed = task
+    fn = output/'cases'/f'{experiment}_{level:g}_y{center:.2f}_seed{seed}.json'
     if fn.exists():
         return json.loads(fn.read_text())
-    inputs = select_inputs(task, output)
-    rows = n.calculate(task, inputs)
-    # Only the frequency readout of ECT uses a Hann window in the noise study.
-    events = inputs[0]
-    row=next(x for x in rows if x['method']=='ECT')
-    assert row['input_sha256']==density.input_digest(events.tobytes())
-    with patch.object(n.rod.frozen.F,'spectral_readout_continuous', hann_readout):
-        row['rect_frequency_hz']=row['frequency_hz']
-        try:
-            result=density.estimate('ECT',events,row)
-            row['frequency_hz']=result['frequency_hz']
-            row['frequency_failure']=result.get('frequency_failure')
-        except n.rod.EXPECTED_ERRORS as e:
-            row['frequency_hz']=np.nan
-            row['frequency_failure']=str(e)
+    inputs = select_inputs(task, output) if experiment == 'noise' else density_inputs(task, output)
+    rows = n.calculate(task, inputs, trackers, experiment)
     n.rod.frozen.write_json(fn, rows)
     return rows
