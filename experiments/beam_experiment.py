@@ -92,7 +92,7 @@ def measure(task):
         if method in ('GPE', 'ECT', 'ETVM'):
             if method == 'ETVM':
                 config = replace(core.METHOD, **cfg['etvm'])
-                trace = etvm_trajectory(aligned, duration, roi, ref, config=config, hann_padded=False)
+                trace = etvm_trajectory(aligned, duration, roi, ref, config=config)
             else:
                 estimator = core.F.run_gpe_first if method == 'GPE' else core.F.run_ect_frames_refined
                 trace = estimator(aligned, duration, roi, core.METHOD, ref)
@@ -162,6 +162,8 @@ def run(data, out, haste, workers, single):
                 frames.append(table)
                 print(trial['case_id'], flush=True)
     result = pd.concat(frames, ignore_index=True)
+    if not result.success.all():
+        raise ValueError('Incomplete beam estimates. Inspect the individual case outputs.')
     if single:
         print(result[['method','frequency_abs_error','amplitude_abs_error','decay_abs_error']].to_string(index=False))
         return

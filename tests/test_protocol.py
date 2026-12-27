@@ -12,10 +12,41 @@ sys.path[:0] = [str(ROOT/'methods'), str(ROOT/'methods/beam'), str(ROOT/'experim
 from rod_generator import RodSimulationConfig, generate_rod_events
 from refined_negative_3dfit import loss_and_gradient
 from run_loudspeaker import add_errors, overall_metrics
-from run_accuracy import frame_dt_s
+from run_accuracy import frame_dt_s, frozen, make_cases
+from unittest.mock import patch
+from etvm import etvm_trajectory
 
 
 class ProtocolTest(unittest.TestCase):
+    def test_amplitude_sweep(self):
+        cases = [row for row in make_cases() if row[0] == 'amplitude']
+        self.assertEqual(len(cases), 19 * 8)
+        self.assertEqual({x[2] for x in cases}, set(range(2, 21)))
+        self.assertTrue(all(x[1] == 100 and x[3] == .1 for x in cases))
+
+    def test_rectangular_spectrum(self):
+        from scipy.signal import detrend
+        t = np.arange(129)/1000
+        y = np.sin(2*np.pi*82.5*t) + 3*t
+        result = frozen.F.spectral_readout(t, y, (5., 450.))
+        mag = np.abs(np.fft.rfft(detrend(y)))
+        k = np.argmax(mag)
+        a,b,c = np.log(mag[k-1:k+2])
+        offset = .5*(a-c)/(a-2*b+c)
+        self.assertAlmostEqual(result['frequency_hz'], (k+offset)*1000/len(t))
+        self.assertEqual(result['nfft'], len(t))
+        np.testing.assert_allclose(result['magnitude'], mag)
+
+    def test_etvm_uses_native_fft_and_boundary_events(self):
+        events = np.array([(0, 2), (1000, 4)], dtype=[('t', 'i8'), ('y', 'i4')])
+        nodes = np.array([[.00025, 5., 2.], [.00075, 1., 2.]])
+        with patch.object(frozen.F, 'cluster_event_blocks', return_value=(nodes, 1.)):
+            trace = etvm_trajectory(events, .002, (0,10,0,10), 0)
+        self.assertEqual(trace['etvm_boundary_nodes'], 2)
+        spec = trace['spectrum']
+        self.assertEqual(spec['nfft'], len(trace['times']))
+        self.assertFalse(spec['hann'] or spec['zero_padding'])
+
     def test_events_are_ordered_and_reproducible(self):
         cfg = RodSimulationConfig(duration_s=.01, rod_thickness_px=48, maximum_step_s=50e-6)
         trial = generate_rod_events(cfg, batch_steps=41)

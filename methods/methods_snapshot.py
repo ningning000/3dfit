@@ -17,7 +17,6 @@ except ImportError:
 class MethodConfig:
     frame_dt_s: float = 0.0005  # GPE/ECT实际重建窗口：0.5 ms，0.1 s对应200个输出点
     evaluation_dt_s: float = 0.001  # 公共绘图/FFT采样率1000 Hz；不改变GPE/ECT的0.5 ms计算窗
-    gpe_frequency_readout: str = "phase_average"  # 或独立测试版 "pixel_spectrum"
     frequency_band_hz: tuple = (5.0, 1500.0)
     gpe_min_events: int = 6
     ect_min_events: int = 5
@@ -57,21 +56,24 @@ def prepare_events(events, duration_s, roi, reference_us=0):
     return ev, (ev['t'].astype(float)-reference_us)*1e-6
 
 
-def spectral_readout(times, displacement, band, hann=False, padding=False, *, sampling_hz=None):
+def spectral_readout(times, displacement, band):
+    """Native-length rectangular FFT with a log-parabolic peak for GPE and ETVM.
+
+    ECT uses the same FFT bins to bracket its continuous periodogram maximum.
+    """
     times = np.asarray(times, float)
     displacement = np.asarray(displacement, float)
     if len(times) < 3 or len(times) != len(displacement) or not np.isfinite(displacement).all():
         raise ValueError('频谱分析需要至少3个有限采样值')
-    dt = 1. / sampling_hz if sampling_hz is not None else float(np.median(np.diff(times)))
+    dt = float(np.median(np.diff(times)))
     if dt <= 0 or not np.allclose(np.diff(times), dt, rtol=1e-6, atol=1e-12):
         raise ValueError('频谱输入必须均匀采样且时间递增')
     signal = detrend(displacement, type='linear')
     if np.ptp(signal) <= 1e-12:
         raise ValueError('去趋势后信号没有可分析的变化')
-    window = np.hanning(len(signal)) if hann else np.ones(len(signal))
-    nfft = 1 << int(np.ceil(np.log2(16*len(signal)))) if padding else len(signal)
+    nfft = len(signal)
     frequency = np.fft.rfftfreq(nfft, dt)
-    magnitude = np.abs(np.fft.rfft(signal*window, n=nfft))
+    magnitude = np.abs(np.fft.rfft(signal, n=nfft))
     upper = min(float(band[1]), .5/dt)
     valid = np.flatnonzero((frequency >= band[0]) & (frequency <= upper))
     if not len(valid):
@@ -91,7 +93,7 @@ def spectral_readout(times, displacement, band, hann=False, padding=False, *, sa
                 peak_index=peak, subbin_offset=offset, frequency_axis_hz=frequency,
                 magnitude=magnitude, nfft=nfft, samples=len(signal),
                 sampling_hz=1/dt, observable_upper_hz=upper,
-                hann=hann, zero_padding=padding)
+                hann=False, zero_padding=False)
 
 
 def frame_coordinates(events, times, duration_s, roi, dt):
@@ -332,12 +334,14 @@ def run_gpe_first(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
     xmin,xmax,ymin,ymax=roi
     kernels=[cv2.getGaborKernel(config.gpe_kernel_size,config.gpe_sigma_px,np.pi/2,
         config.gpe_wavelength_px,config.gpe_aspect_ratio,phase) for phase in (0.,np.pi/2)]
+    border = cv2.BORDER_REFLECT_101
     observed=[]
     for index in valid:
         frame=np.zeros((ymax-ymin,xmax-xmin),np.float32)
         inside=indices==index;np.add.at(frame,(y[inside],x[inside]),1.)
-        frame=cv2.GaussianBlur(frame,(5,5),0)
-        response=cv2.filter2D(frame,cv2.CV_32F,kernels[0])+1j*cv2.filter2D(frame,cv2.CV_32F,kernels[1])
+        frame=cv2.GaussianBlur(frame,(5,5),0,borderType=border)
+        response=(cv2.filter2D(frame,cv2.CV_32F,kernels[0],borderType=border)
+                  +1j*cv2.filter2D(frame,cv2.CV_32F,kernels[1],borderType=border))
         observed.append(response.astype(np.complex64))
     observed=np.asarray(observed)
     if len(valid)==M:responses=observed
@@ -356,7 +360,7 @@ def run_gpe_first(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
     phase_trace=np.sum(phase*weights,axis=1)/(np.sum(weights,axis=1)+1e-12)
     displacement=phase_trace*config.gpe_wavelength_px/(2*np.pi)
     times=np.arange(M,dtype=float)*config.frame_dt_s
-    spectrum=spectral_readout(times,displacement,config.frequency_band_hz,hann=False,padding=False)
+    spectrum=spectral_readout(times,displacement,config.frequency_band_hz)
     return dict(method='GPE',times=times,displacement=displacement,frequency_hz=spectrum['frequency_hz'],
         spectrum=spectrum,event_count=len(ev),input_sha256=hashlib.sha256(ev.tobytes()).hexdigest(),
         valid_window_ratio=len(valid)/M,valid_window_times=times[valid],reference_time_s=float(times[first]),
@@ -375,7 +379,7 @@ def run_ect_frames(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
     if len(valid)<max(2,config.minimum_valid_windows):raise ValueError('ECT有效窗口不足')
     centroid=np.interp(np.arange(M,dtype=float),valid.astype(float),sums[valid]/counts[valid])
     displacement=centroid-centroid.mean();times=np.arange(M,dtype=float)*config.frame_dt_s
-    spectrum=spectral_readout(times,displacement,config.frequency_band_hz,hann=False,padding=False)
+    spectrum=spectral_readout(times,displacement,config.frequency_band_hz)
     return dict(method='ECT',times=times,displacement=displacement,frequency_hz=spectrum['frequency_hz'],
         spectrum=spectrum,event_count=len(ev),input_sha256=hashlib.sha256(ev.tobytes()).hexdigest(),
         valid_window_ratio=len(valid)/M,knot_time=times[valid],knot_position_y=sums[valid]/counts[valid],
@@ -385,7 +389,7 @@ def run_ect_frames(events,duration_s,roi,config=FIRSTREF_METHOD,reference_us=0):
 
 def spectral_readout_continuous(times,displacement,band):
     # 初选频率仍由全预设搜索范围内的FFT最大峰确定，不读取真值。
-    original=spectral_readout(times,displacement,band,hann=False,padding=False)
+    original=spectral_readout(times,displacement,band)
     signal=detrend(np.asarray(displacement,float),type='linear');times=np.asarray(times,float)
     dt=float(np.median(np.diff(times)));spacing=1./(len(signal)*dt)
     peak=float(original['fft_peak_hz'])

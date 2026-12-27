@@ -6,6 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 TASKS = {
+    'paper': 'MST Figs. 3–8 and Tables 1–2 | isolated full run and verification',
     'design': 'Fig. 2 | rod preview and optional real event views',
     'accuracy': 'Fig. 3 | rod frequency and amplitude sweeps',
     'density': 'Fig. 4 | nested signal thinning',
@@ -20,6 +21,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('experiment', nargs='?', choices=TASKS)
     p.add_argument('--list', action='store_true')
+    p.add_argument('--preflight', action='store_true', help='Check paper inputs without running estimators')
     p.add_argument('--data', type=Path, help='Raw data root (default data/). For design, pass this to add real views.')
     p.add_argument('--out', type=Path, help='Output directory for this experiment')
     p.add_argument('--workers', type=int, default=2)
@@ -32,12 +34,13 @@ def main():
     if args.workers < 1:
         p.error('Use at least one worker')
     task = args.experiment
+    if args.preflight and task != 'paper':
+        p.error('Use paper --preflight for the complete input check')
     out = (args.out or ROOT/'results'/task).expanduser().resolve()
     data = (args.data or ROOT/'data').expanduser().resolve()
     haste = args.haste_dir.expanduser().resolve()
     if task != 'design' and not (haste/'include/haste').is_dir():
         p.error('HASTE checkout missing. Set --haste-dir or HASTE_DIR as described in README.md.')
-    out.mkdir(parents=True,exist_ok=True)
     os.environ['TIMC_HASTE_DIR'] = str(haste)
     plugins = os.environ.get('HDF5_PLUGIN_PATH', '').split(os.pathsep)
     default_plugin = '/usr/local/lib/hdf5/plugin'
@@ -51,6 +54,13 @@ def main():
     if 'WenQuanYi Zen Hei' in get_font_names():
         mpl.rcParams['font.family'] = 'WenQuanYi Zen Hei'
     sys.path[:0] = [str(ROOT/'experiments'),str(ROOT/'methods')]
+    if task == 'paper':
+        import paper
+        paper.preflight(data, haste)
+        if not args.preflight:
+            paper.run(data, out, haste, args.workers)
+        return
+    out.mkdir(parents=True,exist_ok=True)
     if task == 'design':
         import design
         design.run(out, data if args.data else None)

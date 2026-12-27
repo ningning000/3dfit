@@ -34,6 +34,9 @@ def evaluate(task):
         first = origin + start
         i,j = np.searchsorted(events['t'], [first,first+length])
         segment = events[i:j]
+        if not len(segment) or not np.all(segment['p'] == 1):
+            raise ValueError(f'Expected positive events at {frequency} Hz, start {start} us')
+        segment.flags.writeable = False
         case = dict(stem=f'f{frequency}_start{start_index}_duration{length}', roi=json.dumps(spec['roi']),
                     start_s=start/1e6,start_index=start_index,duration_s=length/1e6,
                     reference_us=first,end_us=first+length,reference_frequency_hz=frequency,
@@ -85,6 +88,8 @@ def run(data,out,haste,workers,task):
                     plot.plot_displacements(grid['time_s'],{m:grid[m] for m in METHODS},out)
     trials = add_errors(pd.DataFrame(rows))
     trials.to_csv(out/'trials.csv', index=False)
+    if not np.isfinite(trials[['frequency_hz', 'amplitude_px']]).all().all():
+        raise ValueError('Incomplete loudspeaker measurements. Inspect trials.csv before reporting results.')
     if wide:
         summary = overall_metrics(trials)
         summary.to_csv(out/'Table1.csv')

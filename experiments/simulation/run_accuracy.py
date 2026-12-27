@@ -225,6 +225,7 @@ def main():
                     amplitude_sweep_s=.10, phase_rad=0., frame_bands_ms=FRAME_BANDS,
                     amplitude_sweep_frame_ms=1., amplitude_fft_interval_s=(.01, .09),
                     amplitude_fft_rate_hz=5000, estimator_version='MST',
+                    tracker_source_sha256=frozen.digest(SIM_ARCHIVE/'track_haste.cpp'),
                     dependencies={p.name: frozen.digest(p) for p in sorted(SIM_ARCHIVE.glob('*.py'))},
                     haste_revision=HASTE_REVISION, generator_sha256=GENERATOR_HASH,
                     rod_methods_sha256=rod_methods()[1],

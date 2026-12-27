@@ -61,18 +61,16 @@ if __name__=='__main__':
     D.mkdir(parents=True,exist_ok=True)
     args.amplitudes=[5]
     args.durations_ms=[200]
-    args.freq=[20,30,40,50,70,100,150,*range(200,1001,100)]
+    args.freq=rod.FREQUENCIES
     args.name='frequency'
     haste=Path(os.environ.get('TIMC_HASTE_DIR', str(rod.ROOT/'external/haste')))
     assert subprocess.check_output(['git','-C',str(haste),'rev-parse','HEAD'],text=True).strip()==rod.HASTE_REVISION
     with TemporaryDirectory() as temp:
-        cache=Path(os.environ.get('ROD_SWEEP_CACHE',temp))/rod.GENERATOR_HASH[:12]/str(RENDER_US)
-        if os.environ.get('HASTE_TRACKERS'):
-            trackers={int(k):Path(v) for k,v in json.loads(Path(os.environ['HASTE_TRACKERS']).read_text()).items()}
-        else:
-            with ThreadPoolExecutor(max_workers=4) as tp:
-                bins=tp.map(lambda px:rod.build_haste(haste,Path(temp),px,edge_window=True),rod.PATCH_SIZES_PX)
-                trackers=dict(zip(rod.PATCH_SIZES_PX,bins))
+        # Keep the 250 ms source records local to this sweep. No external trial cache.
+        cache=Path(temp)/'events'
+        with ThreadPoolExecutor(max_workers=4) as tp:
+            bins=tp.map(lambda px:rod.build_haste(haste,Path(temp),px,edge_window=True),rod.PATCH_SIZES_PX)
+            trackers=dict(zip(rod.PATCH_SIZES_PX,bins))
         with ProcessPoolExecutor(max_workers=args.workers,mp_context=mp.get_context('fork')) as pool:
             coords=[(f,a) for a in args.amplitudes for f in args.freq]
             futures=[pool.submit(prepare,item) for item in coords]

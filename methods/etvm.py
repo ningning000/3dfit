@@ -8,7 +8,7 @@ import experiment as core
 FIXED_CLUSTER_SIZE = 2
 
 
-def etvm_trajectory(events, duration, roi, reference, *, config=None, hann_padded=False):
+def etvm_trajectory(events, duration, roi, reference, *, config=None):
     if config is None:
         config = replace(core.METHOD, etvm_min_cluster_size=FIXED_CLUSTER_SIZE,
                          etvm_min_samples=FIXED_CLUSTER_SIZE - 1)
@@ -30,12 +30,7 @@ def etvm_trajectory(events, duration, roi, reference, *, config=None, hann_padde
         raise ValueError('Too few regular samples for a spectrum')
     position = np.interp(grid, times, y)
     displacement = position - position.mean()
-    if hann_padded:
-        # The beam readout detrends the uncentered interpolant on its exact 16 kHz grid.
-        fft = core.F.spectral_readout(grid, position, config.frequency_band_hz,
-                                      hann=True, padding=True, sampling_hz=fs)
-    else:
-        fft = core.F.spectral_readout(grid, displacement, config.frequency_band_hz)
+    fft = core.F.spectral_readout(grid, displacement, config.frequency_band_hz)
     return dict(frequency_hz=fft['frequency_hz'], times=grid, displacement=displacement,
                 position=position, spectrum=fft, knot_time=times, cluster_event_coverage=coverage,
                 etvm_retained_clusters=len(nodes), etvm_boundary_nodes=len(boundary),
