@@ -54,33 +54,21 @@ PY
 
 The experiments compare **3DFIT** with **GPE**, **ECT**, **ETVM**, the **VibES** motion estimator and **EC-Line-SHM**. The [method guide](experiments/README.md#method-implementations) links to each implementation and describes the adaptations used in this study.
 
-| Paper | Experiment | Command | Requirements beyond Python |
-|---|---|---|---|
-| Fig. 2(a) | Simulated rod and event generation | `python run.py design` | None |
-| Fig. 2(c) | Loudspeaker and beam event traces | `python run.py design --data data` | Both datasets |
-| Fig. 3 | Frequency sweep from 20 to 1000 Hz and amplitude sweep from 2 to 20 px | `python run.py accuracy` | HASTE |
-| Fig. 4 | Eight pre-filter densities from 30% to 100% | `python run.py density` | HASTE |
-| Fig. 5 | Eleven post-filter noise ratios from 0% to 25% | `python run.py noise` | HASTE |
-| Figs. 6–7 | Observation duration and displacement at 200 Hz | `python run.py duration` | Loudspeaker data and HASTE |
-| Table 1 | First 50 ms of 16 recordings from 20 to 1000 Hz | `python run.py wideband` | Loudspeaker data and HASTE |
-| Fig. 8 | Beam displacement after impact in `Off_set1_trail3` | `python run.py fig8` | Beam data and HASTE |
-| Fig. 8 and Table 2 | All 30 beam trials against a laser Doppler vibrometer (LDV) | `python run.py beam` | Beam data and HASTE |
+| Paper | Experiment | Command |
+|---|---|---|
+| Fig. 2(a) | Simulated rod and event generation | `python run.py design` |
+| Fig. 2(c) | Loudspeaker and beam event traces | `python run.py design --data data` |
+| Fig. 3 | Frequency sweep from 20 to 1000 Hz and amplitude sweep from 2 to 20 px | `python run.py accuracy` |
+| Fig. 4 | Eight pre-filter densities from 30% to 100% | `python run.py density` |
+| Fig. 5 | Eleven post-filter noise ratios from 0% to 25% | `python run.py noise` |
+| Figs. 6–7 | Observation duration and displacement at 200 Hz | `python run.py duration` |
+| Table 1 | First 50 ms of 16 recordings from 20 to 1000 Hz | `python run.py wideband` |
+| Fig. 8 | Beam displacement after impact in `Off_set1_trail3` | `python run.py fig8` |
+| Fig. 8 and Table 2 | All 30 beam trials against a laser Doppler vibrometer (LDV) | `python run.py beam` |
 
 The design task generates the data views for Fig. 2. The workflow drawing, apparatus photograph and composite page layout are separate manuscript assets.
 
 Each command writes to `results/<task>/`. Use `--data PATH` to point to recordings outside `data/`, `--out PATH` to select an output directory and `--workers N` to control parallelism. The density and noise experiments cache completed trials. Repeating the same command resumes an interrupted run when the code and settings are unchanged.
-
-### HASTE tracker
-
-The VibES implementation uses [HASTE](https://github.com/ialzugaray/haste) for feature tracking in all six-method experiments. On Ubuntu or Debian, install the build dependencies and check out the revision used in the paper.
-
-```bash
-sudo apt install git g++ pkg-config libeigen3-dev libopencv-dev libgoogle-glog-dev fonts-wqy-zenhei
-git clone https://github.com/ialzugaray/haste.git external/haste
-git -C external/haste checkout 06b2768c51f5e4f50d9f740f18b27849b0cb2df0
-```
-
-The runner compiles the [C++ tracker adapter](methods/track_haste.cpp) in a temporary directory. To use an existing checkout, set `HASTE_DIR` or pass `--haste-dir PATH`. VibES first attempts local tracking and applies the same profile recovery rule across datasets.
 
 ### Real recordings
 
