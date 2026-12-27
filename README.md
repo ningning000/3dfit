@@ -52,32 +52,6 @@ PY
 
 ## Paper experiments
 
-### Reproduce MST Figures 3–8 and Tables 1–2
-
-Install the [HASTE dependency](#haste-tracker) and prepare the [recordings](data/README.md).
-For a checkout next to the data directory, run these commands from the repository root.
-
-```bash
-python run.py paper --data ../data --preflight
-python run.py paper --data ../data --workers 2
-```
-
-The first command checks the data layout, decodes a sample in each HDF5 file and
-builds a temporary HASTE adapter. It does not run a measurement. The second
-command performs the same checks and starts an independent run in a new directory
-under `results/paper/`. Use `--out PATH` to change this parent directory.
-All six tasks start with empty output directories. The beam task produces both
-Fig. 8 and Table 2 from the same set of 30 recordings.
-
-After numerical verification, the run's `manuscript/` directory contains
-`fig3` through `fig8` in PDF and PNG, `Table1.csv` and `Table2.csv` to three
-decimal places, and LaTeX table rows. Full-precision estimates and diagnostics
-remain in the task directories. If a check fails, inspect the task outputs in
-the printed run directory. Reference values in [tests/mst](tests/mst/) are used only by
-the independent results checker. They never enter estimation or plotting.
-
-### Run individual tasks
-
 The experiments compare **3DFIT** with **GPE**, **ECT**, **ETVM**, the **VibES** motion estimator and **EC-Line-SHM**. The [method guide](experiments/README.md#method-implementations) links to each implementation and describes the adaptations used in this study.
 
 | Paper | Experiment | Command | Requirements beyond Python |
