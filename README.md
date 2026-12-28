@@ -77,15 +77,18 @@ The simulation commands generate their own events. To run the two real-data expe
 
 ### Loudspeaker recordings
 
-1. [Download 3DFIT-Loudspeaker.zip (676 MB)](https://github.com/ningning000/3dfit/releases/download/data-v1/3DFIT-Loudspeaker.zip) from [GitHub Releases](https://github.com/ningning000/3dfit/releases/tag/data-v1). The archive contains 16 HDF5 recordings from 20 to 1000 Hz.
-2. Extract the archive into `data/` and verify the recordings. The folders `11-2/` and `11-7/` should sit directly under `data/`.
+[Download 3DFIT-Loudspeaker-v2.zip (48.45 MiB)](https://github.com/ningning000/3dfit/releases/download/data-v1/3DFIT-Loudspeaker-v2.zip) · [Release page](https://github.com/ningning000/3dfit/releases/tag/data-v1) · [SHA-256 and file details](data/README.md#loudspeaker-event-data)
 
-   ```bash
-   unzip 3DFIT-Loudspeaker.zip -d data
-   (cd data && sha256sum -c SHA256SUMS)
-   ```
+The compact dataset contains the portions of all 16 recordings (20–1000 Hz) needed for the loudspeaker view in Fig. 2(c), Figs. 6–7 and Table 2. It preserves every event within the retained intervals. Standard `h5py` reads these files without the Metavision ECF plugin.
 
-3. Install the Metavision ECF filter. If necessary, set `HDF5_PLUGIN_PATH` to the directory containing `libH5Zecf.so`. The [recording configuration](configs/loudspeaker.json) lists the file names, regions of interest, reference amplitudes and time windows.
+For a fresh checkout, save the ZIP in `data/` and run the following commands from the repository root. If you already have the full recordings, [extract v2 separately](data/README.md#keeping-both-editions) to avoid overwriting them.
+
+```bash
+unzip data/3DFIT-Loudspeaker-v2.zip -d data
+(cd data && sha256sum -c SHA256SUMS)
+```
+
+The [recording configuration](configs/loudspeaker.json) lists the file names, regions of interest, reference amplitudes and time windows.
 
 ### XJTU-DV-Beam recordings
 
@@ -95,7 +98,7 @@ The simulation commands generate their own events. To run the two real-data expe
 
 ### Reproduce the paper
 
-Install [HASTE for VibES](experiments/README.md#haste-setup-for-vibes) before running the six-method comparisons. The first command checks that the recordings can be found, the HDF5 filter works and the tracker compiles. The second runs the experiments and checks the numerical results.
+Install [HASTE for VibES](experiments/README.md#haste-setup-for-vibes) before running the six-method comparisons. The first command checks that the recordings are accessible, the HDF5 events can be read and the tracker compiles. The second runs the experiments and checks the numerical results.
 
 ```bash
 python run.py paper --preflight --data data

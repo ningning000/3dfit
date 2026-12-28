@@ -18,21 +18,43 @@ under `data/XJTU-DV-Beam/` as shown below.
 
 ### Loudspeaker event data
 
-[Download the loudspeaker dataset (ZIP, 676 MB)](https://github.com/ningning000/3dfit/releases/download/data-v1/3DFIT-Loudspeaker.zip)
+[Download 3DFIT-Loudspeaker-v2.zip (48.45 MiB)](https://github.com/ningning000/3dfit/releases/download/data-v1/3DFIT-Loudspeaker-v2.zip)
 from [release data-v1](https://github.com/ningning000/3dfit/releases/tag/data-v1).
-The archive contains 16 HDF5 recordings spanning 20–1000 Hz, a copy of
-`loudspeaker.json`, a README and file checksums.
+The compact edition retains at least the first ten vibration cycles and the
+first 50 ms of each of the 16 recordings (20–1000 Hz). The 200 Hz file retains
+the first second to cover all 40 start times in the duration experiment.
+See `recordings.csv` in the archive for exact time bounds and event counts.
 
-The SHA-256 digest of the release archive is
-`88a459aa742e99b50a86b0136ab599d6f70a5f6cf78dc99005e78bb79d000914`.
-The release omits the camera serial number and acquisition date. Its event
-streams, timestamps and indexes match the experimental files. Use the current
-repository checkout for the table numbering and the additional simulation in
-Table 1. The link inside the archive points to the code at release time.
+Each retained interval preserves the full field of view, both polarities,
+event order and original timestamps. The files use lossless HDF5 gzip
+compression and omit camera indexes and external triggers. Standard `h5py`
+can read them without the Metavision ECF plugin.
 
-Extract the ZIP directly into this directory so that the recordings are in
-`data/11-2/` and `data/11-7/`. To verify all 16 recordings on Linux, run
-`sha256sum -c SHA256SUMS` from this directory.
+For a fresh checkout, save the ZIP in `data/`. From the repository root,
+verify the archive, extract it and check the individual files on Linux.
+
+```bash
+(cd data && echo '7fd36b0ae889d72c46795bfd2fbfc4f388e3d1a0e3c5fc7a8a575abf3c1339e5  3DFIT-Loudspeaker-v2.zip' | sha256sum -c -)
+unzip data/3DFIT-Loudspeaker-v2.zip -d data
+(cd data && sha256sum -c SHA256SUMS)
+```
+
+#### Keeping both editions
+
+Both editions use the same recording names. To keep the full recordings
+intact, extract v2 into a new directory and pass it to the loudspeaker tasks.
+Install [HASTE for VibES](../experiments/README.md#haste-setup-for-vibes) first.
+
+```bash
+unzip data/3DFIT-Loudspeaker-v2.zip -d ../data-compact
+(cd ../data-compact && sha256sum -c SHA256SUMS)
+python run.py duration --data ../data-compact
+python run.py wideband --data ../data-compact
+```
+
+The original full-length files require the Metavision ECF filter.
+If necessary, set `HDF5_PLUGIN_PATH` to the directory containing `libH5Zecf.so`
+when reading those files.
 
 ## Expected local layout
 
@@ -55,6 +77,6 @@ data/
     ...
 ```
 
-See [loudspeaker.json](../configs/loudspeaker.json) for all 16 relative file names, reference amplitudes and ROIs. Each HDF5 file must contain `CD/events` with x, y, polarity p and timestamp t in microseconds. The ECF filter must be installed and discoverable before h5py opens the recordings.
+See [loudspeaker.json](../configs/loudspeaker.json) for all 16 relative file names, reference amplitudes and ROIs. Each HDF5 file must contain `CD/events` with x, y, polarity p and timestamp t in microseconds.
 
 Keep the full XJTU reader and its supporting modules under `Code/`. The beam task requires 30 paired records. The runner normalizes the dataset's `_trai4` spelling to `_trail4` when matching names. The standalone Fig. 8 task uses `Off_set1_trail3`.
