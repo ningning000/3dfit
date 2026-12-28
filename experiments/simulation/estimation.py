@@ -1,4 +1,4 @@
-"""Table 1. Paired spectral and continuous readouts on the same Fig. 5 trajectories."""
+"""Table 1. Compare spectral and fitted estimates on each full 0.10 s trajectory."""
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from tempfile import TemporaryDirectory
@@ -79,11 +79,15 @@ def trial(task, work):
 
     for method in TRACKS:
         trace = rod.displacement_trace(method, events, rec)
-        original = rod.rod_track_readout(trace, rec, method)
-        add(method, original['frequency_hz'], original['amplitude_px'])
-        # Match the original evaluation intervals separately for each metric.
-        freq, _ = solve(trace['times'], trace['displacement'])
-        _, amp = solve(density.rod.frozen.QUERY, rod.amplitude_samples(trace))
+        rod.rod_check_events(trace, rec, method)
+        t, y = trace['times'], trace['displacement']
+        # Reuse the unpadded, rectangular FFT used to estimate frequency.
+        spectrum = trace['spectrum']
+        if spectrum['samples'] != len(t) or spectrum['nfft'] != len(t):
+            raise ValueError(f'{method}: expected a full-trajectory FFT')
+        peak = spectrum['peak_index']
+        add(method, trace['frequency_hz'], 2 * spectrum['magnitude'][peak] / len(y))
+        freq, amp = solve(t, y)
         add(method + ' + Fit', freq, amp)
     surface = rod.rod_3dfit(events, rec, None)
     add('3DFIT', surface['frequency_hz'], surface['amplitude_px'])

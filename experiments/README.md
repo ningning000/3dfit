@@ -67,7 +67,7 @@ The motion is 100 Hz and 5 px over 0.10 s. Both experiments use 0.5 ms windows w
 
 ### Table 1. Effect of the parameter estimator
 
-[estimation.py](simulation/estimation.py) regenerates the 600 paired trials at each of 0%, 10% and 25% noise using the Fig. 5 generator, filter and seeds. Each GPE, ECT and ETVM trajectory is reconstructed once. The original spectral estimate and the continuous sinusoidal fit use the same trajectory. The fit estimates a free frequency, sine and cosine coefficients and a constant offset. Frequency uses the full 0.10 s trace. Amplitude uses a separate fit on the usual 400 samples from 0.01 s up to 0.09 s, excluding the endpoint. The seventh row uses the unchanged 3DFIT estimate. The output includes all 12,600 estimates in `trials.csv` and the mean relative errors in `Table1.csv`.
+[estimation.py](simulation/estimation.py) regenerates the 600 paired trials at each of 0%, 10% and 25% noise using the Fig. 5 generator, filter and seeds. Each GPE, ECT and ETVM trajectory is reconstructed once. Both estimators use all available samples of that 0.10 s trajectory for frequency and amplitude. The spectral methods retain their frequency estimates and measure amplitude at the peak of the same unpadded rectangular FFT. Each `+ Fit` variant estimates both parameters in a single sinusoidal fit with a constant offset. Fig. 5 retains its central 0.01–0.09 s interval for spectral amplitudes. The seventh row uses the unchanged 3DFIT estimate. The output includes all 12,600 estimates in `trials.csv` and the mean relative errors in `Table1.csv`.
 
 ## Loudspeaker
 

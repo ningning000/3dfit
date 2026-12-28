@@ -13,12 +13,12 @@ import plot_paper_figures as plots
 
 METHODS = ['GPE', 'ECT', 'ETVM', 'VibES', 'EC-Line-SHM', '3DFIT']
 TABLE1 = {
-    'GPE':        [.355, .315, .362, 16.037, 22.791, 37.794],
-    'GPE + Fit':  [.038, .048, .082, 15.240, 22.055, 37.186],
-    'ECT':        [.163, .172, .203,  7.341, 15.721, 33.268],
-    'ECT + Fit':  [.036, .047, .085,  6.455, 14.917, 32.607],
-    'ETVM':       [.260, .471, .559, 12.421, 21.648, 43.741],
-    'ETVM + Fit': [.023, .075, .182, 12.051, 20.896, 43.113],
+    'GPE':        [.355, .315, .362, 15.087, 21.916, 37.074],
+    'GPE + Fit':  [.038, .048, .082, 14.567, 21.424, 36.668],
+    'ECT':        [.163, .172, .203,  6.298, 14.769, 32.476],
+    'ECT + Fit':  [.036, .047, .085,  5.735, 14.234, 32.032],
+    'ETVM':       [.260, .471, .559, 12.251, 21.130, 43.482],
+    'ETVM + Fit': [.023, .075, .182, 12.013, 20.652, 43.085],
     '3DFIT':      [.031, .037, .052,  2.510,  5.956, 17.035],
 }
 TABLE2 = [
@@ -155,8 +155,11 @@ def check_noise_pairs(root):
     original = paired(root/'noise/raw_results.csv')
     control = paired(root/'estimation/trials.csv')
     pd.testing.assert_series_equal(original.input_sha256, control.input_sha256, check_index_type=False)
-    columns = ['frequency_hz', 'amplitude_px']
-    np.testing.assert_allclose(original[columns], control[columns], atol=1e-7, rtol=1e-8)
+    np.testing.assert_allclose(original.frequency_hz, control.frequency_hz, atol=1e-7, rtol=1e-8)
+    # Only 3DFIT has the same amplitude protocol in Fig. 5 and Table 1.
+    np.testing.assert_allclose(original.xs('3DFIT', level='method').amplitude_px,
+                               control.xs('3DFIT', level='method').amplitude_px,
+                               atol=1e-7, rtol=1e-8)
 
 
 def metrics(frame, columns, summary, expected):
@@ -284,4 +287,4 @@ if __name__ == '__main__':
 
     if {'noise', 'estimation'}.issubset(args.tasks):
         check_noise_pairs(args.results.resolve())
-        print('Fig. 5 and Table 1 paired inputs and baseline estimates OK')
+        print('Fig. 5 and Table 1 paired inputs, baseline frequencies and 3DFIT amplitudes OK')

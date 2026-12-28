@@ -10,7 +10,9 @@ simulated or recorded events without consulting these files.
   VibES value in Fig. 8 is empty because its track stops before the last LDV sample.
 - Tables 1–3 are checked against the manuscript to three decimal places. When
   both `noise` and `estimation` are checked, each Table 1 trial must also match
-  its Fig. 5 event digest and the four original estimates.
+  its Fig. 5 event digest, the four original frequency estimates and the 3DFIT
+  amplitude. Table 1 uses the full trajectory for spectral amplitudes, whereas
+  Fig. 5 uses the central 0.01–0.09 s interval.
 
 Numerical checks allow 0.0005 percentage points on error curves and 0.001 px
 on displacement checkpoints. The 20 Hz Fig. 3(a) and GPE Fig. 5(a) cases also

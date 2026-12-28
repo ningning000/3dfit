@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
@@ -26,6 +27,25 @@ class ProtocolTest(unittest.TestCase):
             f, a = solve(t, y)
             self.assertAlmostEqual(f, 103.154, places=5)
             self.assertAlmostEqual(a, 3.33, places=5)
+
+    def test_table1_full_trajectory_pair(self):
+        import estimation
+        from scipy.signal import detrend
+        with TemporaryDirectory() as work, \
+                patch.object(estimation, 'solve', wraps=estimation.solve) as fit:
+            rows = estimation.trial((10, 48., 200), Path(work))
+        estimates = {row['method']: row for row in rows}
+        self.assertEqual(fit.call_count, len(estimation.TRACKS))
+        for method, call in zip(estimation.TRACKS, fit.call_args_list):
+            t, y = call.args
+            self.assertLess(t[0], .001)
+            self.assertGreater(t[-1], .099)
+            # Recompute the spectral amplitude from the exact samples passed to the fit.
+            spectrum = np.abs(np.fft.rfft(detrend(y)))
+            axis = np.fft.rfftfreq(len(t), np.median(np.diff(t)))
+            low, high = frozen.METHOD.frequency_band_hz
+            peak = spectrum[(axis >= low) & (axis <= high)].max()
+            self.assertAlmostEqual(estimates[method]['amplitude_px'], 2*peak/len(y))
 
     def test_amplitude_sweep(self):
         cases = [row for row in make_cases() if row[0] == 'amplitude']

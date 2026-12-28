@@ -10,7 +10,7 @@ def rod_check_events(trace, record, method):
 
 
 def amplitude_samples(trace):
-    """Use the same antialias filter and central interval for both amplitude estimators."""
+    """Resample the central 0.01–0.09 s interval for the original FFT amplitude estimate."""
     frozen = rod_core.frozen
     times, displacement, _ = frozen.F.antialias_resample(
         trace['times'], trace['displacement'], frozen.METHOD.evaluation_dt_s)
