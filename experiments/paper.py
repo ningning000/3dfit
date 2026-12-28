@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-TASKS = ('accuracy', 'density', 'noise', 'duration', 'wideband', 'beam')
+TASKS = ('accuracy', 'density', 'noise', 'estimation', 'duration', 'wideband', 'beam')
 FIGURES = {
     3: 'accuracy/Fig3_rod_frequency_and_amplitude_error',
     4: 'density/Fig4_rod_density_frequency_and_amplitude_error',
@@ -52,19 +52,28 @@ def preflight(data, haste):
 
 
 def export(folder):
-    """Collect only the files produced by this run, including three-decimal table rows."""
+    """Collect generated results, fixed illustrations and three-decimal table rows."""
     import pandas as pd
     dest = folder/'manuscript'
     dest.mkdir()
+    for panel in ('fig1.pdf', 'fig2b.pdf', 'fig2c.pdf'):
+        shutil.copyfile(ROOT/'docs/panels'/panel, dest/panel)
+    for ext in ('.pdf', '.png'):
+        shutil.copyfile(folder/'design'/('fig2_simulation_design'+ext), dest/('fig2a'+ext))
     for number, stem in FIGURES.items():
         for ext in ('.pdf', '.png'):
             shutil.copyfile(folder/(stem+ext), dest/(f'fig{number}'+ext))
-    for number, task in enumerate(('wideband', 'beam'), 1):
+    for number, task in enumerate(('estimation', 'wideband', 'beam'), 1):
         table = pd.read_csv(folder/task/f'Table{number}.csv', index_col='method',
-                            float_precision='round_trip').filter(regex='_(mae|rmse)')
+                            float_precision='round_trip')
+        if number > 1:
+            table = table.filter(regex='_(mae|rmse)')
         table.to_csv(dest/f'Table{number}.csv', float_format='%.3f')
         lines = []
         for method, row in table.iterrows():
+            if number == 1 and method in ('ECT', 'ETVM', '3DFIT'):
+                lines.append(r'\addlinespace[3pt]')
+            method = method.replace(' + Fit', '~+~Fit')
             values = [r'\textbf{%.3f}' % v if v == table[k].min() else '%.3f' % v
                       for k, v in row.items()]
             lines.append(' & '.join([method, *values]) + r' \\')
@@ -76,7 +85,7 @@ def run(data, out, haste, workers):
     out.mkdir(parents=True, exist_ok=True)
     folder = Path(mkdtemp(prefix=datetime.now().strftime('%Y%m%d-%H%M%S-'), dir=out))
     print('Independent run:', folder, flush=True)
-    for task in TASKS:
+    for task in ('design', *TASKS):
         print('Running', task, flush=True)
         subprocess.run([sys.executable, str(ROOT/'run.py'), task, '--data', str(data),
                         '--haste-dir', str(haste), '--out', str(folder/task),

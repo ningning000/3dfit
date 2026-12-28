@@ -18,6 +18,15 @@ from etvm import etvm_trajectory
 
 
 class ProtocolTest(unittest.TestCase):
+    def test_continuous_readout(self):
+        from estimation import solve
+        for rate, duration in [(2000, .1), (16000, .1), (5000, .08)]:
+            t = .01 + np.arange(round(rate * duration)) / rate
+            y = 2.4 + 3.33 * np.sin(2*np.pi*103.154*t + .8)
+            f, a = solve(t, y)
+            self.assertAlmostEqual(f, 103.154, places=5)
+            self.assertAlmostEqual(a, 3.33, places=5)
+
     def test_amplitude_sweep(self):
         cases = [row for row in make_cases() if row[0] == 'amplitude']
         self.assertEqual(len(cases), 19 * 8)

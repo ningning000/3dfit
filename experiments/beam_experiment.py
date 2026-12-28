@@ -1,4 +1,4 @@
-"""Fig. 8 and Table 2 share this one trial pipeline."""
+"""Fig. 8 and Table 3 share this one trial pipeline."""
 import json
 import hashlib
 from dataclasses import replace
@@ -152,7 +152,7 @@ def run(data, out, haste, workers, single):
     if single:
         cases = [c for c in cases if c['case_id'] == cfg['example']]
     if len(cases) != (1 if single else 30):
-        raise ValueError('Expected the Fig. 8 example or all 30 pairs for Table 2')
+        raise ValueError('Expected the Fig. 8 example or all 30 pairs for Table 3')
     core.write_json(out/'protocol.json', cfg)
     frames = []
     with TemporaryDirectory() as tmp:
@@ -169,5 +169,5 @@ def run(data, out, haste, workers, single):
         return
     result.to_csv(out/'all_trials_method_metrics.csv', index=False)
     summary = batch.summarize(result)
-    summary.to_csv(out/'Table2.csv', index=False)
+    summary.to_csv(out/'Table3.csv', index=False)
     print(summary.to_string(index=False))

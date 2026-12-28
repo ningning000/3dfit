@@ -12,7 +12,16 @@ sys.path.insert(0, str(ROOT/'experiments/simulation'))
 import plot_paper_figures as plots
 
 METHODS = ['GPE', 'ECT', 'ETVM', 'VibES', 'EC-Line-SHM', '3DFIT']
-TABLE1 = [
+TABLE1 = {
+    'GPE':        [.355, .315, .362, 16.037, 22.791, 37.794],
+    'GPE + Fit':  [.038, .048, .082, 15.240, 22.055, 37.186],
+    'ECT':        [.163, .172, .203,  7.341, 15.721, 33.268],
+    'ECT + Fit':  [.036, .047, .085,  6.455, 14.917, 32.607],
+    'ETVM':       [.260, .471, .559, 12.421, 21.648, 43.741],
+    'ETVM + Fit': [.023, .075, .182, 12.051, 20.896, 43.113],
+    '3DFIT':      [.031, .037, .052,  2.510,  5.956, 17.035],
+}
+TABLE2 = [
     [1.261, 2.838, 1.428, 2.237],
     [.736, 1.129, .509, .925],
     [1.496, 2.638, .590, 1.001],
@@ -20,7 +29,7 @@ TABLE1 = [
     [.743, 1.110, .320, .391],
     [.303, .530, .123, .156],
 ]
-TABLE2 = [
+TABLE3 = [
     [.122, .145, 13.018, 28.076, 1.740, 4.332],
     [.114, .122, 1.839, 2.127, .083, .103],
     [.104, .109, 1.790, 2.318, .199, .252],
@@ -109,6 +118,47 @@ def check_clean_baseline(root):
 
 
 
+def check_estimation(folder):
+    trials = read(folder/'trials.csv')
+    levels = [0, 10, 25]
+    keys = ['level', 'center_y_px', 'seed']
+    assert set(trials.method) == set(TABLE1)
+    assert set(trials.level) == set(levels)
+    assert trials.groupby(['level', 'method']).size().eq(600).all()
+    assert not trials.duplicated(keys+['method']).any()
+    assert trials.input_sha256.notna().all()
+    assert trials.groupby(keys).input_sha256.nunique().eq(1).all()
+    assert len(trials.groupby(keys)) == 1800
+    means = {}
+    for metric, unit in [('frequency', 'hz'), ('amplitude', 'px')]:
+        column = f'{metric}_{unit}'
+        ref = trials['reference_'+column]
+        errors = 100 * (trials[column] - ref).abs() / ref.abs()
+        assert np.isfinite(errors).all()
+        field = metric+'_error_pct'
+        np.testing.assert_allclose(trials[field], errors, atol=1e-10, rtol=0)
+        for level in levels:
+            means[f'{field}_noise_{level}'] = errors[trials.level == level].groupby(trials.method).mean()
+    saved = read(folder/'Table1.csv').set_index('method')
+    measured = pd.DataFrame(means).loc[list(TABLE1)]
+    pd.testing.assert_frame_equal(saved, measured, rtol=0, atol=1e-10)
+    np.testing.assert_array_equal(np.char.mod('%.3f', saved.to_numpy()),
+                                  np.char.mod('%.3f', list(TABLE1.values())))
+
+
+def check_noise_pairs(root):
+    keys = ['level', 'center_y_px', 'seed', 'method']
+    def paired(path):
+        frame = read(path)
+        keep = frame.level.isin([0, 10, 25]) & frame.method.isin(['GPE', 'ECT', 'ETVM', '3DFIT'])
+        return frame[keep].set_index(keys).sort_index()
+    original = paired(root/'noise/raw_results.csv')
+    control = paired(root/'estimation/trials.csv')
+    pd.testing.assert_series_equal(original.input_sha256, control.input_sha256, check_index_type=False)
+    columns = ['frequency_hz', 'amplitude_px']
+    np.testing.assert_allclose(original[columns], control[columns], atol=1e-7, rtol=1e-8)
+
+
 def metrics(frame, columns, summary, expected):
     assert np.isfinite(frame[columns].to_numpy()).all()
     values = []
@@ -163,6 +213,8 @@ def check(task, folder):
                 assert np.isfinite(raw.loc[raw.method != 'VibES', metric]).all()
         check_means(raw, panels, 'level')
         check_panels(5 if task == 'noise' else 4, panels)
+    elif task == 'estimation':
+        check_estimation(folder)
     elif task in ('duration','wideband'):
         trials = read(folder/'trials.csv')
         check_trials(trials, ['stem'], 360 if task == 'duration' else 16)
@@ -184,7 +236,7 @@ def check(task, folder):
                 field = f'{metric}_{unit}'
                 np.testing.assert_allclose(trials[f'{metric}_absolute_{unit}'],
                     (trials[field]-trials['reference_'+field]).abs(), atol=1e-10, rtol=0)
-            metrics(trials, ['frequency_absolute_hz','amplitude_absolute_px'],folder/'Table1.csv',TABLE1)
+            metrics(trials, ['frequency_absolute_hz','amplitude_absolute_px'],folder/'Table2.csv',TABLE2)
     else:
         single = read(folder/'cases/Off_set1_trail3/relative_to_ldv.csv')
         check_beam(single, 1)
@@ -214,12 +266,12 @@ def check(task, folder):
             selected = all_rows[all_rows.case_id == 'Off_set1_trail3']
             np.testing.assert_allclose(single.set_index('method').loc[METHODS,errors],
                                        selected.set_index('method').loc[METHODS,errors])
-            metrics(all_rows, errors, folder/'Table2.csv',TABLE2)
+            metrics(all_rows, errors, folder/'Table3.csv',TABLE3)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('tasks',nargs='+',choices=['accuracy','density','noise','duration','wideband','fig8','beam'])
+    parser.add_argument('tasks',nargs='+',choices=['accuracy','density','noise','estimation','duration','wideband','fig8','beam'])
     parser.add_argument('--results',type=Path,default=ROOT/'results')
     args = parser.parse_args()
     for name in args.tasks:
@@ -229,3 +281,7 @@ if __name__ == '__main__':
     if {'density', 'noise'}.issubset(args.tasks):
         check_clean_baseline(args.results.resolve())
         print('Shared clean baseline OK')
+
+    if {'noise', 'estimation'}.issubset(args.tasks):
+        check_noise_pairs(args.results.resolve())
+        print('Fig. 5 and Table 1 paired inputs and baseline estimates OK')

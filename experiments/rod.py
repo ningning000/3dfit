@@ -26,6 +26,9 @@ def accuracy(out, workers):
 
 
 def run(task, out, workers):
+    if task == 'estimation':
+        import estimation
+        return estimation.run(out, workers)
     if task == 'accuracy':
         return accuracy(out, workers)
     import run_rod_density as density

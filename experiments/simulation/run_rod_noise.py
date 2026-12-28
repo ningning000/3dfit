@@ -74,7 +74,7 @@ def make_inputs(level, center, seed, output, noise_y, min_other_events, *,
     return observed, counts
 
 
-def calculate(task, inputs, trackers, experiment):
+def prepare_case(task, inputs, experiment):
     level, center, seed = task
     case_id = f'{experiment}_{level:g}_y{center:.2f}_seed{seed}'
     events, counts = inputs
@@ -88,4 +88,9 @@ def calculate(task, inputs, trackers, experiment):
         reference_frequency_hz=density.FREQUENCY_HZ, reference_amplitude_px=density.AMPLITUDE_PX,
         **counts,
     )
+    return events, record
+
+
+def calculate(task, inputs, trackers, experiment):
+    events, record = prepare_case(task, inputs, experiment)
     return density.measure_case(events, record, trackers)

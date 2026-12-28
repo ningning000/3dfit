@@ -6,15 +6,16 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 TASKS = {
-    'paper': 'MST Figs. 3–8 and Tables 1–2 | isolated full run and verification',
+    'paper': 'MST Figs. 1–8 and Tables 1–3 | isolated full run and verification',
     'design': 'Fig. 2 | rod preview and optional real event views',
     'accuracy': 'Fig. 3 | rod frequency and amplitude sweeps',
     'density': 'Fig. 4 | nested signal thinning',
     'noise': 'Fig. 5 | effective background noise',
+    'estimation': 'Table 1 | spectral estimates vs continuous sinusoidal fits',
     'duration': 'Figs. 6 and 7 | 200 Hz duration and displacement',
-    'wideband': 'Table 1 | 16 loudspeaker records',
+    'wideband': 'Table 2 | 16 loudspeaker records',
     'fig8': 'Fig. 8 | Off_set1_trail3 only',
-    'beam': 'Fig. 8 and Table 2 | 30 beam records',
+    'beam': 'Fig. 8 and Table 3 | 30 beam records',
 }
 
 def main():
@@ -39,7 +40,7 @@ def main():
     out = (args.out or ROOT/'results'/task).expanduser().resolve()
     data = (args.data or ROOT/'data').expanduser().resolve()
     haste = args.haste_dir.expanduser().resolve()
-    if task != 'design' and not (haste/'include/haste').is_dir():
+    if task not in ('design', 'estimation') and not (haste/'include/haste').is_dir():
         p.error('HASTE checkout missing. Set --haste-dir or HASTE_DIR as described in README.md.')
     os.environ['TIMC_HASTE_DIR'] = str(haste)
     plugins = os.environ.get('HDF5_PLUGIN_PATH', '').split(os.pathsep)

@@ -1,6 +1,6 @@
 # Local data layout
 
-Raw data are not distributed in this repository.  The default data directory is ignored by Git apart from its documentation and placeholder.
+The loudspeaker recordings are available as a GitHub release. Obtain the beam recordings separately from XJTU-DV. Git ignores downloaded files in this directory.
 
 ## Data access
 
@@ -11,15 +11,28 @@ Non-contact Vibration Measurement and Fault Diagnosis of Mechanical Systems**.
 The dataset is described by Li, X., Yu, S., Chen, X., Lei, Y., Yang, B., and Li, N.
 (2026), [Chinese Journal of Mechanical Engineering, 39, 100163](https://doi.org/10.1016/j.cjme.2025.100163).
 
-After obtaining the dataset, retain its paired `DV`, `LDV`, and supplied
-`Code` directories as shown below.
+On the [original authors’ download page](https://gr.xjtu.edu.cn/lixiang/zh_CN/zdylm/1074001/list/index.htm),
+select a mirror under **Downloads** and obtain **XJTU-DV-Beam**. For Baidu Netdisk
+use extraction code `6vkd`. Keep `DV/`, `LDV/` and the full `Code/` reader directly
+under `data/XJTU-DV-Beam/` as shown below.
 
 ### Loudspeaker event data
 
-The real event-camera recordings used for the 20–1000 Hz loudspeaker
-experiments are available for academic reproduction upon request.  Please
-contact the repository owner through GitHub to request access.  These data are
-not committed to the public code repository because of their size.
+[Download the loudspeaker dataset (ZIP, 676 MB)](https://github.com/ningning000/3dfit/releases/download/data-v1/3DFIT-Loudspeaker.zip)
+from [release data-v1](https://github.com/ningning000/3dfit/releases/tag/data-v1).
+The archive contains 16 HDF5 recordings spanning 20–1000 Hz, a copy of
+`loudspeaker.json`, a README and file checksums.
+
+The SHA-256 digest of the release archive is
+`88a459aa742e99b50a86b0136ab599d6f70a5f6cf78dc99005e78bb79d000914`.
+The release omits the camera serial number and acquisition date. Its event
+streams, timestamps and indexes match the experimental files. Use the current
+repository checkout for the table numbering and the additional simulation in
+Table 1. The link inside the archive points to the code at release time.
+
+Extract the ZIP directly into this directory so that the recordings are in
+`data/11-2/` and `data/11-7/`. To verify all 16 recordings on Linux, run
+`sha256sum -c SHA256SUMS` from this directory.
 
 ## Expected local layout
 

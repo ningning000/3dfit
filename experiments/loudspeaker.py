@@ -92,7 +92,7 @@ def run(data,out,haste,workers,task):
         raise ValueError('Incomplete loudspeaker measurements. Inspect trials.csv before reporting results.')
     if wide:
         summary = overall_metrics(trials)
-        summary.to_csv(out/'Table1.csv')
+        summary.to_csv(out/'Table2.csv')
     else:
         summary = plot.summarize(trials)
         summary.to_csv(out/'duration_summary.csv',index=False)

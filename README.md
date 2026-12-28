@@ -2,7 +2,7 @@
 
 **Three-Dimensional Fitting for Event-Based Vibration Measurement**
 
-[Quick start](#quick-start) · [Paper experiments](#paper-experiments) · [Data access](data/README.md) · [Methods and protocols](experiments/README.md)
+[Quick start](#quick-start) · [Paper experiments](#paper-experiments) · [Data access](#data-access) · [Methods and protocols](experiments/README.md)
 
 3DFIT measures the vibration of an edge directly from the pixel coordinates and timestamps recorded by an event camera. As the edge moves, events along it trace a surface in $(x,y,t)$ space. Fitting this surface jointly determines the local edge orientation and the vibration frequency, amplitude, phase and decay coefficient.
 
@@ -61,21 +61,48 @@ The experiments compare **3DFIT** with **GPE**, **ECT**, **ETVM**, the **VibES**
 | Fig. 3 | Frequency sweep from 20 to 1000 Hz and amplitude sweep from 2 to 20 px | `python run.py accuracy` |
 | Fig. 4 | Eight pre-filter densities from 30% to 100% | `python run.py density` |
 | Fig. 5 | Eleven post-filter noise ratios from 0% to 25% | `python run.py noise` |
+| Table 1 | Spectral estimates and continuous sinusoidal fits at 0%, 10% and 25% noise | `python run.py estimation` |
 | Figs. 6–7 | Observation duration and displacement at 200 Hz | `python run.py duration` |
-| Table 1 | First 50 ms of 16 recordings from 20 to 1000 Hz | `python run.py wideband` |
+| Table 2 | First 50 ms of 16 recordings from 20 to 1000 Hz | `python run.py wideband` |
 | Fig. 8 | Beam displacement after impact in `Off_set1_trail3` | `python run.py fig8` |
-| Fig. 8 and Table 2 | All 30 beam trials against a laser Doppler vibrometer (LDV) | `python run.py beam` |
+| Fig. 8 and Table 3 | All 30 beam trials against a laser Doppler vibrometer (LDV) | `python run.py beam` |
 
-The design task generates the data views for Fig. 2. The workflow drawing, apparatus photograph and composite page layout are separate manuscript assets.
+The design task generates Fig. 2(a) and the individual event views for Fig. 2(c). The workflow diagram, apparatus photograph and assembled Fig. 2(c) are [fixed illustrations](docs/panels/).
 
 Each command writes to `results/<task>/`. Use `--data PATH` to point to recordings outside `data/`, `--out PATH` to select an output directory and `--workers N` to control parallelism. The density and noise experiments cache completed trials. Repeating the same command resumes an interrupted run when the code and settings are unchanged.
 
-### Real recordings
+## Data access
 
-Raw recordings are distributed separately. For a checkout next to the dataset directory, append `--data ../data` to each real-data command. See [data access and directory layout](data/README.md) for file names and access instructions.
+The simulation commands generate their own events. To run the two real-data experiments, follow the steps below from the repository root.
 
-- **Loudspeaker** — The HDF5 recordings require the Metavision ECF filter. If needed, set `HDF5_PLUGIN_PATH` to the directory containing `libH5Zecf.so`. The [recording configuration](configs/loudspeaker.json) specifies each region of interest, reference amplitude and temporal window.
-- **XJTU-DV-Beam** — Keep the paired `DV/` and `LDV/` files and the supplied `Code/` reader together. The single-trial and batch commands use the [same six-method pipeline](experiments/beam_experiment.py) using all negative events in the ROI over 1.00 s starting 0.20 s after impact. The LDV reference comes from a damped sinusoid fitted to integrated velocity.
+### Loudspeaker recordings
+
+1. [Download 3DFIT-Loudspeaker.zip (676 MB)](https://github.com/ningning000/3dfit/releases/download/data-v1/3DFIT-Loudspeaker.zip) from [GitHub Releases](https://github.com/ningning000/3dfit/releases/tag/data-v1). The archive contains 16 HDF5 recordings from 20 to 1000 Hz.
+2. Extract the archive into `data/` and verify the recordings. The folders `11-2/` and `11-7/` should sit directly under `data/`.
+
+   ```bash
+   unzip 3DFIT-Loudspeaker.zip -d data
+   (cd data && sha256sum -c SHA256SUMS)
+   ```
+
+3. Install the Metavision ECF filter. If necessary, set `HDF5_PLUGIN_PATH` to the directory containing `libH5Zecf.so`. The [recording configuration](configs/loudspeaker.json) lists the file names, regions of interest, reference amplitudes and time windows.
+
+### XJTU-DV-Beam recordings
+
+1. Open the [original authors’ XJTU-DV download page](https://gr.xjtu.edu.cn/lixiang/zh_CN/zdylm/1074001/list/index.htm). Under **Downloads**, choose Google Drive, Baidu Netdisk (code `6vkd`) or Tencent Weiyun and download the **XJTU-DV-Beam** subset.
+2. Extract the subset into `data/XJTU-DV-Beam/`. Keep all 30 paired event-camera and laser Doppler vibrometer recordings in `DV/` and `LDV/`, together with the original `Code/` reader. Preserve the original file names.
+3. Check the [expected directory layout and dataset citation](data/README.md). The example in Fig. 8 uses `Off_set1_trail3` from this subset.
+
+### Reproduce the paper
+
+Install [HASTE for VibES](experiments/README.md#haste-setup-for-vibes) before running the six-method comparisons. The first command checks that the recordings can be found, the HDF5 filter works and the tracker compiles. The second runs the experiments and checks the numerical results.
+
+```bash
+python run.py paper --preflight --data data
+python run.py paper --data data --workers 4
+```
+
+If the dataset directory is next to the repository, replace `--data data` with `--data ../data`. Each full run writes to a new directory under `results/paper/`. Its `manuscript/` folder contains the figures, three CSV tables and the corresponding LaTeX rows.
 
 ## Reference results
 
@@ -89,13 +116,13 @@ On the 200 Hz loudspeaker recording, 3DFIT measures two cycles in 10 ms. Across 
 | | Initial amplitude (px) | 0.613 | 0.772 |
 | | Decay coefficient (s⁻¹) | 0.047 | 0.062 |
 
-For all six methods, see `results/wideband/Table1.csv` and `results/beam/Table2.csv` after running the corresponding commands. The [experimental protocols](experiments/README.md) document trial counts, event selection, amplitude definitions and error metrics.
+For the paired comparison in Table 1, see `results/estimation/Table1.csv`. For all six methods, see `results/wideband/Table2.csv` and `results/beam/Table3.csv` after running the corresponding commands. The [experimental protocols](experiments/README.md) document trial counts, event selection, amplitude definitions and error metrics.
 
 ## Verification
 
-Run the unit tests without recordings. For completed experiments, pass the task names to the results checker. The results checker reads completed outputs without rerunning any estimator. It checks the trial counts, the shared clean baseline of Figs. 4–5, the Fig. 8 example and both tables at the precision reported in the MST manuscript.
+Run the unit tests without recordings. For completed experiments, pass the task names to the results checker. The results checker reads completed outputs without rerunning any estimator. It checks the trial counts, the shared clean baseline of Figs. 4–5, the Fig. 8 example and all three tables at the precision reported in the MST manuscript.
 
 ```bash
 python -m unittest discover -s tests
-python tests/check_results.py accuracy density noise duration wideband beam
+python tests/check_results.py accuracy density noise estimation duration wideband beam
 ```
